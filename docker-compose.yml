@@ -1,0 +1,7 @@
+name: command-code-proxy
+
+services:
+  command-code-proxy:
+    build: .
+    container_name: command-code-proxy
+    restart: unless-stopped

@@ -59,6 +59,7 @@ type CCRequestBody struct {
 type CCStreamEvent struct {
 	Type         string         `json:"type"`
 	Text         string         `json:"text"`
+	Reasoning    string         `json:"reasoning"`
 	ID           string         `json:"id"`
 	Delta        string         `json:"delta"`
 	Input        map[string]any `json:"input"`

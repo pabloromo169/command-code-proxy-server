@@ -3,13 +3,14 @@ package api
 // OpenAI-compatible types (client-facing)
 
 type OpenAIMessage struct {
-	Role       string        `json:"role"`
-	Content    interface{}   `json:"content,omitempty"`
-	Name       string        `json:"name,omitempty"`
-	ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
-	ToolCallID string        `json:"tool_call_id,omitempty"`
-	Refusal    string        `json:"refusal,omitempty"`
-	Audio      *MessageAudio `json:"audio,omitempty"`
+	Role             string        `json:"role"`
+	Content          interface{}   `json:"content,omitempty"`
+	ReasoningContent string        `json:"reasoning_content,omitempty"`
+	Name             string        `json:"name,omitempty"`
+	ToolCalls        []ToolCall    `json:"tool_calls,omitempty"`
+	ToolCallID       string        `json:"tool_call_id,omitempty"`
+	Refusal          string        `json:"refusal,omitempty"`
+	Audio            *MessageAudio `json:"audio,omitempty"`
 }
 
 type ContentPart struct {
@@ -86,10 +87,11 @@ type OpenAIChoice struct {
 }
 
 type OpenAIDelta struct {
-	Role      string                `json:"role,omitempty"`
-	Content   string                `json:"content,omitempty"`
-	ToolCalls []OpenAIDeltaToolCall `json:"tool_calls,omitempty"`
-	Refusal   string                `json:"refusal,omitempty"`
+	Role             string                `json:"role,omitempty"`
+	Content          string                `json:"content,omitempty"`
+	ReasoningContent string                `json:"reasoning_content,omitempty"`
+	ToolCalls        []OpenAIDeltaToolCall `json:"tool_calls,omitempty"`
+	Refusal          string                `json:"refusal,omitempty"`
 }
 
 type OpenAIDeltaToolCall struct {
@@ -130,11 +132,22 @@ type OpenAIError struct {
 	Code    any    `json:"code"`
 }
 
+type ModelPricing struct {
+	InputPerMillion     float64 `json:"input_per_million"`
+	OutputPerMillion    float64 `json:"output_per_million"`
+	CacheReadPerMillion float64 `json:"cache_read_per_million,omitempty"`
+	Multiplier          string  `json:"multiplier,omitempty"`
+	MultiplierDesc      string  `json:"multiplier_desc,omitempty"`
+	Status              string  `json:"status,omitempty"`
+}
+
 type OpenAIModel struct {
-	ID      string `json:"id"`
-	Object  string `json:"object"`
-	Created int64  `json:"created"`
-	OwnedBy string `json:"owned_by"`
+	ID            string        `json:"id"`
+	Object        string        `json:"object"`
+	Created       int64         `json:"created"`
+	OwnedBy       string        `json:"owned_by"`
+	ContextLength int           `json:"context_length"`
+	Pricing       *ModelPricing `json:"pricing,omitempty"`
 }
 
 type OpenAIModelList struct {

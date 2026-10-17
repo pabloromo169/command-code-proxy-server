@@ -293,6 +293,23 @@ func (p *Proxy) StreamResponse(w http.ResponseWriter, r *http.Request, ccResp *h
 				Choices: []api.OpenAIChoice{{Index: 0, Delta: &delta}},
 			})
 
+		case "reasoning", "reasoning-delta":
+			delta := api.OpenAIDelta{ReasoningContent: event.Reasoning}
+			if !sentRole {
+				delta.Role = "assistant"
+				sentRole = true
+			}
+			if delta.ReasoningContent == "" {
+				delta.ReasoningContent = event.Text
+			}
+			p.WriteSSE(w, flusher, api.OpenAIChatResponse{
+				ID:      requestID,
+				Object:  "chat.completion.chunk",
+				Created: created,
+				Model:   model,
+				Choices: []api.OpenAIChoice{{Index: 0, Delta: &delta}},
+			})
+
 		case "tool-use":
 			toolCalls := []api.OpenAIDeltaToolCall{{
 				Index:    toolCallIndex,
@@ -417,6 +434,20 @@ func (p *Proxy) StreamResponse(w http.ResponseWriter, r *http.Request, ccResp *h
 					FinishReason: &reason,
 				}},
 			})
+			if event.TotalUsage != nil {
+				p.WriteSSE(w, flusher, api.OpenAIChatResponse{
+					ID:      requestID,
+					Object:  "chat.completion.chunk",
+					Created: created,
+					Model:   model,
+					Choices: []api.OpenAIChoice{},
+					Usage: &api.OpenAIUsage{
+						PromptTokens:     event.TotalUsage.InputTokens,
+						CompletionTokens: event.TotalUsage.OutputTokens,
+						TotalTokens:      event.TotalUsage.InputTokens + event.TotalUsage.OutputTokens,
+					},
+				})
+			}
 			fmt.Fprintf(w, "data: [DONE]\n\n")
 			flusher.Flush()
 
@@ -443,6 +474,7 @@ func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, 
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 
 	var content strings.Builder
+	var reasoning strings.Builder
 	var inputTokens, outputTokens int
 	var hasToolCalls bool
 	var toolCalls []api.ToolCall
@@ -464,6 +496,12 @@ func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, 
 		switch event.Type {
 		case "text-delta":
 			content.WriteString(event.Text)
+		case "reasoning", "reasoning-delta":
+			t := event.Reasoning
+			if t == "" {
+				t = event.Text
+			}
+			reasoning.WriteString(t)
 		case "tool-use":
 			hasToolCalls = true
 			toolCallByID[event.ToolCallID] = len(toolCalls)
@@ -533,8 +571,9 @@ func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, 
 	}
 
 	msg := &api.OpenAIMessage{
-		Role:    "assistant",
-		Content: content.String(),
+		Role:             "assistant",
+		Content:          content.String(),
+		ReasoningContent: reasoning.String(),
 	}
 	finishReason := "stop"
 	if hasToolCalls {
@@ -672,24 +711,36 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 		Object: "list",
 		Data: []api.OpenAIModel{
 			// MoonshotAI
-			{ID: "moonshotai/Kimi-K2.6", Object: "model", Created: 0, OwnedBy: "moonshotai"},
-			{ID: "moonshotai/Kimi-K2.5", Object: "model", Created: 0, OwnedBy: "moonshotai"},
+			{ID: "moonshotai/Kimi-K2.7-Code", Object: "model", Created: 0, OwnedBy: "moonshotai", ContextLength: 262000, Pricing: &api.ModelPricing{InputPerMillion: 0.95, OutputPerMillion: 4.00, CacheReadPerMillion: 0.19}},
+			{ID: "moonshotai/Kimi-K2.7-Code-Highspeed", Object: "model", Created: 0, OwnedBy: "moonshotai", ContextLength: 262000, Pricing: &api.ModelPricing{InputPerMillion: 1.90, OutputPerMillion: 8.00, CacheReadPerMillion: 0.38}},
+			{ID: "moonshotai/Kimi-K2.6", Object: "model", Created: 0, OwnedBy: "moonshotai", ContextLength: 262000, Pricing: &api.ModelPricing{InputPerMillion: 0.95, OutputPerMillion: 4.00, CacheReadPerMillion: 0.16}},
+			{ID: "moonshotai/Kimi-K2.5", Object: "model", Created: 0, OwnedBy: "moonshotai", ContextLength: 262000, Pricing: &api.ModelPricing{InputPerMillion: 0.60, OutputPerMillion: 3.00, CacheReadPerMillion: 0.10}},
 			// ZhipuAI
-			{ID: "zai-org/GLM-5.1", Object: "model", Created: 0, OwnedBy: "zhipuai"},
-			{ID: "zai-org/GLM-5", Object: "model", Created: 0, OwnedBy: "zhipuai"},
+			{ID: "zai-org/GLM-5.2", Object: "model", Created: 0, OwnedBy: "zhipuai", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 1.40, OutputPerMillion: 4.40, CacheReadPerMillion: 0.26}},
+			{ID: "zai-org/GLM-5.1", Object: "model", Created: 0, OwnedBy: "zhipuai", ContextLength: 200000, Pricing: &api.ModelPricing{InputPerMillion: 1.40, OutputPerMillion: 4.40, CacheReadPerMillion: 0.26}},
+			{ID: "zai-org/GLM-5", Object: "model", Created: 0, OwnedBy: "zhipuai", ContextLength: 200000, Pricing: &api.ModelPricing{InputPerMillion: 1.00, OutputPerMillion: 3.20, CacheReadPerMillion: 0.20}},
 			// MiniMaxAI
-			{ID: "MiniMaxAI/MiniMax-M2.7", Object: "model", Created: 0, OwnedBy: "minimaxai"},
-			{ID: "MiniMaxAI/MiniMax-M2.5", Object: "model", Created: 0, OwnedBy: "minimaxai"},
+			{ID: "MiniMaxAI/MiniMax-M3", Object: "model", Created: 0, OwnedBy: "minimaxai", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 1.20, CacheReadPerMillion: 0.06, Multiplier: "2x", MultiplierDesc: "50% off on context ≤512K", Status: "permanent"}},
+			{ID: "MiniMaxAI/MiniMax-M2.7", Object: "model", Created: 0, OwnedBy: "minimaxai", ContextLength: 204800, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 1.20, CacheReadPerMillion: 0.06}},
+			{ID: "MiniMaxAI/MiniMax-M2.5", Object: "model", Created: 0, OwnedBy: "minimaxai", ContextLength: 204800, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 1.20, CacheReadPerMillion: 0.03}},
 			// DeepSeek
-			{ID: "deepseek/deepseek-v4-pro", Object: "model", Created: 0, OwnedBy: "deepseek"},
-			{ID: "deepseek/deepseek-v4-flash", Object: "model", Created: 0, OwnedBy: "deepseek"},
+			{ID: "deepseek/deepseek-v4-pro", Object: "model", Created: 0, OwnedBy: "deepseek", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.435, OutputPerMillion: 0.87, CacheReadPerMillion: 0.003625, Multiplier: "4x", MultiplierDesc: "75% off. Every credit goes 4x further.", Status: "permanent"}},
+			{ID: "deepseek/deepseek-v4-flash", Object: "model", Created: 0, OwnedBy: "deepseek", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.14, OutputPerMillion: 0.28, CacheReadPerMillion: 0.0028}},
 			// Qwen
-			{ID: "Qwen/Qwen3.6-Max-Preview", Object: "model", Created: 0, OwnedBy: "qwen"},
-			{ID: "Qwen/Qwen3.6-Plus", Object: "model", Created: 0, OwnedBy: "qwen"},
+			{ID: "Qwen/Qwen3.7-Max", Object: "model", Created: 0, OwnedBy: "qwen", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 1.25, OutputPerMillion: 3.75, CacheReadPerMillion: 0.25, Multiplier: "2x", MultiplierDesc: "50% off. Every credit goes 2x further.", Status: "permanent"}},
+			{ID: "Qwen/Qwen3.7-Plus", Object: "model", Created: 0, OwnedBy: "qwen", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.40, OutputPerMillion: 1.60, CacheReadPerMillion: 0.08}},
+			{ID: "Qwen/Qwen3.6-Max-Preview", Object: "model", Created: 0, OwnedBy: "qwen", ContextLength: 256000, Pricing: &api.ModelPricing{InputPerMillion: 1.30, OutputPerMillion: 7.80, CacheReadPerMillion: 0.26}},
+			{ID: "Qwen/Qwen3.6-Plus", Object: "model", Created: 0, OwnedBy: "qwen", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.50, OutputPerMillion: 3.00, CacheReadPerMillion: 0.10}},
 			// StepFun
-			{ID: "stepfun/Step-3.5-Flash", Object: "model", Created: 0, OwnedBy: "stepfun"},
+			{ID: "stepfun/Step-3.7-Flash", Object: "model", Created: 0, OwnedBy: "stepfun", ContextLength: 256000, Pricing: &api.ModelPricing{InputPerMillion: 0.20, OutputPerMillion: 1.15, CacheReadPerMillion: 0.04}},
+			{ID: "stepfun/Step-3.5-Flash", Object: "model", Created: 0, OwnedBy: "stepfun", ContextLength: 256000, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.30, CacheReadPerMillion: 0.02}},
+			// Xiaomi
+			{ID: "xiaomi/mimo-v2.5-pro", Object: "model", Created: 0, OwnedBy: "xiaomi", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.435, OutputPerMillion: 0.87, CacheReadPerMillion: 0.0036, Multiplier: "99% off", MultiplierDesc: "99% off. 111x on cache reads, 7x on output.", Status: "permanent"}},
+			{ID: "xiaomi/mimo-v2.5", Object: "model", Created: 0, OwnedBy: "xiaomi", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.14, OutputPerMillion: 0.28, CacheReadPerMillion: 0.0028, Multiplier: "98% off", MultiplierDesc: "98% off. 57x on cache reads, 14x on output.", Status: "permanent"}},
+			// NVIDIA
+			{ID: "nvidia/nemotron-3-ultra-550b-a55b", Object: "model", Created: 0, OwnedBy: "nvidia", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.60, OutputPerMillion: 2.40, CacheReadPerMillion: 0.12}},
 			// Google
-			{ID: "google/gemini-3.1-flash-lite", Object: "model", Created: 0, OwnedBy: "google"},
+			{ID: "google/gemini-3.1-flash-lite", Object: "model", Created: 0, OwnedBy: "google", ContextLength: 1000000, Pricing: &api.ModelPricing{InputPerMillion: 0.25, OutputPerMillion: 1.50, CacheReadPerMillion: 0.03}},
 		},
 	}
 	w.Header().Set("Content-Type", "application/json")
