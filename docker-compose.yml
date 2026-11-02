@@ -5,3 +5,8 @@ services:
     build: .
     container_name: command-code-proxy
     restart: unless-stopped
+    environment:
+      - COMMANDCODE_API_KEY=${COMMANDCODE_API_KEY:-}
+      - COMMANDCODE_API_KEY_MODE=${COMMANDCODE_API_KEY_MODE:-required}
+      - COMMANDCODE_LOG_REQUESTS=${COMMANDCODE_LOG_REQUESTS:-true}
+      - COMMANDCODE_LOG_BODIES=${COMMANDCODE_LOG_BODIES:-true}

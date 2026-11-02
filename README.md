@@ -43,7 +43,8 @@ go run main.go [options]
 | --- | --- | --- |
 | `-host` | `127.0.0.1` | Host to bind the server to |
 | `-port` | `55990` | Port to run the server on |
-| `-api-key` | empty | Optional default CommandCode API key |
+| `-api-key` | `COMMANDCODE_API_KEY` env var | Optional fallback key (`/v1/auth/check` in required mode) |
+| `-api-key-mode` | `required` | `required`, `auto`, `server` or `client` key selection |
 | `-version` | `false` | Print version and exit |
 
 Examples:
@@ -82,17 +83,135 @@ GOOS=linux GOARCH=amd64 go build -o bin/command-code-proxy
 
 ## API key behavior
 
-The proxy uses the API key in this order:
+The proxy **requires every caller to send its own CommandCode API key**. There is
+no shared default key, so one person's key is never spent by another person's
+requests. Keys start with `user_` and are created at
+https://commandcode.ai/settings/keys.
 
-1. `Authorization` header from the incoming client request
-2. `-api-key` CLI value
-3. If neither exists, the request returns `401 Unauthorized`
+The key is read from these headers, in this order:
 
-Header format:
+1. `Authorization: Bearer <key>`
+2. `X-Api-Key: <key>`
+3. `Api-Key: <key>`
 
-```http
-Authorization: Bearer your-commandcode-api-key
+Without a key, or with a placeholder such as `sk-...`, the proxy answers
+`401` before contacting CommandCode.
+
+Before sending, keys are cleaned of common copy/paste damage: surrounding
+quotes, duplicated `Bearer` prefixes, whitespace, newlines and zero-width
+characters. The proxy never logs a full key — only a fingerprint such as
+`user_… (len=93)`.
+
+### Optional fallback key
+
+An operator can still configure a fallback key with `-api-key` (or
+`COMMANDCODE_API_KEY`) and choose how it is used with `-api-key-mode`
+(or `COMMANDCODE_API_KEY_MODE`):
+
+| Mode | Behavior |
+| --- | --- |
+| `required` (default) | Every request must bring its own key. A configured key is only used by `/v1/auth/check`. |
+| `auto` | Clients with a `user_...` key use it; anything else falls back to the configured key. |
+| `server` | Always use the configured key, ignore client keys. |
+| `client` | Always use the client key, falling back to the configured key. |
+
+For Docker, put the values in `.env` next to `docker-compose.yml`:
+
+```bash
+COMMANDCODE_API_KEY=user_your-commandcode-api-key
+COMMANDCODE_API_KEY_MODE=required
 ```
+
+```bash
+docker compose up -d
+```
+
+## Request logging
+
+Every request is logged by default so a missing API key can be traced to its
+real source. Secrets are always masked — never written in full.
+
+```text
+[REQUEST] POST /v1/chat/completions host=your-host.dynamic-dns.net remote=172.18.0.3:49130 forwarded_for="203.0.113.10" real_ip="203.0.113.10" proto=HTTP/1.1 ua="opencode/latest/2.0.32/cli" content_type="application/json" accept="*/*"
+[REQUEST] headers: Accept="*/*" Authorization="user_… fp=0123abcd len=93" Content-Length="799606" Content-Type="application/json" User-Agent="opencode/latest/2.0.32/cli"
+[REQUEST] body_len=799606
+[REQUEST] credentials: header:Authorization -> user_… fp=0123abcd len=93
+[AUTH] /v1/chat/completions mode=required source=client key=user_… fp=0123abcd len=93
+[UPSTREAM] POST https://api.commandcode.ai/alpha/generate model="deepseek/deepseek-v4.1-flash" auth=user_… fp=0123abcd len=93 version="1.88.2" body_len=523000
+[POST] /v1/chat/completions done status=200 bytes=2536 in 6.18s
+```
+
+What each line answers:
+
+| Line | Use |
+| --- | --- |
+| `[REQUEST] ...` | Real client IP (`forwarded_for` / `real_ip`), user agent, protocol |
+| `[REQUEST] headers:` | Every header received; sensitive ones masked |
+| `[REQUEST] credentials:` | Every place a key was found: headers, query, cookies, JSON body |
+| `[AUTH]` | Which key won and its source after applying `-api-key-mode` |
+| `[UPSTREAM]` | Exactly what was sent to CommandCode: model, key fingerprint, version |
+| `done status=` | HTTP status and bytes returned |
+
+`credentials: NONE FOUND` is the definitive sign that the client never sent a
+key in any recognised place. `credentials: body:api_key -> ...` shows the key
+arrived in the JSON body instead of the header — the proxy accepts that too.
+
+The fingerprint (`fp=`) is a stable hash: compare it across machines to know
+whether they are really sending the same key, without exposing it.
+
+### Log options
+
+| Flag | Env var | Default | Meaning |
+| --- | --- | --- | --- |
+| `-log-requests` | `COMMANDCODE_LOG_REQUESTS` | `true` | Full request record |
+| `-log-bodies` | `COMMANDCODE_LOG_BODIES` | `false` (Docker: `true`) | Include request/upstream bodies |
+
+Bodies are capped at 4 KB, keeping the head and tail, with keys masked. Disable
+them if prompts are sensitive:
+
+```bash
+COMMANDCODE_LOG_BODIES=false docker compose up -d
+```
+
+## Troubleshooting a 401
+
+A `401 UNAUTHORIZED` means the key was missing, malformed, or rejected by
+CommandCode. The proxy distinguishes both cases:
+
+```text
+API key required. Send your own CommandCode API key (it starts with user_)...
+Invalid API key user_… (len=17): CommandCode keys start with user_...
+```
+
+When CommandCode itself rejects the key, the message names the key that was
+sent, so you can compare it with a working machine:
+
+```text
+CommandCode rejected the API key sent by the proxy (source: client, key: user_… (len=93))
+```
+
+A different prefix or `len` means the key is not really the same: it was
+truncated, quoted, wrapped, or replaced. Differences of 1-2 characters are
+usually a trailing newline or quote.
+
+On startup the banner shows the active policy:
+
+```text
+API key:     per-request only (mode: required) — each client must send its own key
+```
+
+To rule out the proxy, call CommandCode directly with the same key:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' \
+  https://api.commandcode.ai/alpha/generate \
+  -H "Authorization: Bearer $COMMANDCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+`400` means the key was accepted (the body is invalid on purpose). `401` means
+the key itself is invalid or revoked.
 
 ## Endpoints
 
@@ -115,6 +234,35 @@ GET /v1/models
 ```
 
 Returns an OpenAI-compatible model list.
+
+### Check the API key
+
+```http
+GET /v1/auth/check
+```
+
+Tries the key the proxy would use for that request and reports its source,
+fingerprint and whether it matches the key configured on the server:
+
+```json
+{
+  "configured": true,
+  "fingerprint": "0123abcd",
+  "key": "user_… fp=0123abcd len=93",
+  "matches_reference": true,
+  "mode": "required",
+  "reference_fingerprint": "0123abcd",
+  "source": "client",
+  "used_for_chat": true,
+  "valid": true
+}
+```
+
+`matches_reference:false` means the client is sending a **different key** than
+the one configured on the proxy, even if both are 93 characters long.
+
+Run it from the machine that gets the 401, with the same headers the client
+sends. If it says `valid:false`, the key on that machine is the problem.
 
 ### Chat completions
 
@@ -155,24 +303,46 @@ curl -N http://127.0.0.1:55990/v1/chat/completions \
 
 ## Supported model aliases
 
-The proxy accepts full model IDs and these short aliases:
+The proxy accepts full model IDs and short aliases. Matching ignores case, and
+spaces or underscores are treated like dashes, so `DeepSeek V4.1 Flash`,
+`deepseek v4.1 flash` and `deepseek-v4.1-flash` all resolve to the same model.
+
+Examples:
 
 | Alias | Maps to |
 | --- | --- |
+| `deepseek-v4.1-flash`, `deepseek-4.1-flash`, `deepseek-v41-flash` | `deepseek/deepseek-v4.1-flash` |
+| `deepseek-v4.1-flash-fast` | `deepseek/deepseek-v4.1-flash-fast` |
 | `deepseek-v4-pro`, `deepseek-v4`, `deepseek-pro` | `deepseek/deepseek-v4-pro` |
 | `deepseek-v4-flash`, `deepseek-flash` | `deepseek/deepseek-v4-flash` |
-| `minimax-m2.7`, `minimax2.7` | `MiniMaxAI/MiniMax-M2.7` |
-| `minimax-m2.5`, `minimax2.5`, `minimax` | `MiniMaxAI/MiniMax-M2.5` |
-| `glm-5.1` | `zai-org/GLM-5.1` |
-| `glm-5` | `zai-org/GLM-5` |
-| `kimi-k2.6`, `kimi2.6` | `moonshotai/Kimi-K2.6` |
-| `kimi-k2.5`, `kimi2.5` | `moonshotai/Kimi-K2.5` |
-| `qwen-3.6-max-preview`, `qwen3.6-max` | `Qwen/Qwen3.6-Max-Preview` |
-| `qwen-3.6-plus`, `qwen3.6-plus`, `qwen3.6` | `Qwen/Qwen3.6-Plus` |
-| `step-3.5-flash`, `step3.5` | `stepfun/Step-3.5-Flash` |
-| `gemini-3.1-flash-lite`, `gemini-flash-lite` | `google/gemini-3.1-flash-lite` |
+| `kimi-k3.1-pro` | `moonshotai/Kimi-K3.1-Pro` |
+| `kimi-k3` | `moonshotai/Kimi-K3` |
+| `kimi-k2.7-code` | `moonshotai/Kimi-K2.7-Code` |
+| `glm-5.3`, `glm5.3` | `zai-org/GLM-5.3` |
+| `glm-5.3-flash` | `z-ai/glm-5.3-flash` |
+| `minimax-m3` | `MiniMaxAI/MiniMax-M3` |
+| `minimax-m3.1-flash` | `minimax/minimax-m3.1-flash` |
+| `qwen-3.8-max`, `qwen3.8-max` | `Qwen/Qwen3.8-Max` |
+| `qwen-3.8-27b` | `Qwen/Qwen3.8-27B` |
+| `step-5-preview`, `step5` | `stepfun/Step-5-Preview` |
+| `mimo-v2.6-pro` | `xiaomi/mimo-v2.6-pro` |
+| `nemotron-3`, `nemotron3` | `nvidia/nemotron-3-ultra-550b-a55b` |
+| `tencent-hy3`, `hy3` | `tencent/hy3-paid` |
+| `gpt-6-luna` | `gpt-6-luna` |
+| `grok-4.5` | `xai/grok-4.5` |
+| `longcat-2.0` | `meituan/LongCat-2.0` |
+| `ling-3.1-flash` | `inclusionai/ling-3.1-flash` |
+| `mistral-large-4` | `mistral/mistral-large-4` |
+| `muse-spark-open` | `meta/muse-spark-open` |
+| `inkling`, `inkling-small` | `thinkingmachines/inkling`, `thinkingmachines/inkling-small` |
+| `ornith-1.5-122b` | `ornith/ornith-1.5-122b` |
 
-Unknown model names are passed through unchanged.
+Unknown model names are passed through unchanged. The full alias list lives in
+`internal/proxy/model.go`.
+
+`max_tokens` values above 200000 are clamped to 200000 because the upstream API
+rejects larger values. `/v1/models` reports that cap as `max_output_tokens` on
+every model so clients can size their requests correctly.
 
 ## Project structure
 

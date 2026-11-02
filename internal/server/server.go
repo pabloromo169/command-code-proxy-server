@@ -26,6 +26,7 @@ func NewServer(proxy *proxy.Proxy) *Server {
 	mux.HandleFunc("/chat/completions", logger(proxy.HandleChatCompletions))
 	mux.HandleFunc("/v1/responses", logger(proxy.HandleResponses))
 	mux.HandleFunc("/v1/models", logger(proxy.HandleModels))
+	mux.HandleFunc("/v1/auth/check", logger(proxy.HandleKeyCheck))
 	mux.HandleFunc("/health", logger(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"status":"ok"}`))
@@ -63,13 +64,44 @@ func (s *Server) GetHost() string {
 	return s.Host
 }
 
+// statusRecorder captures the response status for logging.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusRecorder) Write(data []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	n, err := s.ResponseWriter.Write(data)
+	s.bytes += n
+	return n, err
+}
+
+func (s *statusRecorder) Flush() {
+	if flusher, ok := s.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
 // logger is a middleware for logging requests
 func logger(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		recorder := &statusRecorder{ResponseWriter: w}
 		log.Printf("[%s] %s %s", r.Method, r.URL.Path, r.RemoteAddr)
-		next(w, r)
-		log.Printf("[%s] %s done in %v", r.Method, r.URL.Path, time.Since(start))
+		next(recorder, r)
+		if recorder.status == 0 {
+			recorder.status = http.StatusOK
+		}
+		log.Printf("[%s] %s done status=%d bytes=%d in %v", r.Method, r.URL.Path, recorder.status, recorder.bytes, time.Since(start))
 	}
 }
 

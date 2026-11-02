@@ -142,12 +142,13 @@ type ModelPricing struct {
 }
 
 type OpenAIModel struct {
-	ID            string        `json:"id"`
-	Object        string        `json:"object"`
-	Created       int64         `json:"created"`
-	OwnedBy       string        `json:"owned_by"`
-	ContextLength int           `json:"context_length"`
-	Pricing       *ModelPricing `json:"pricing,omitempty"`
+	ID              string        `json:"id"`
+	Object          string        `json:"object"`
+	Created         int64         `json:"created"`
+	OwnedBy         string        `json:"owned_by"`
+	ContextLength   int           `json:"context_length"`
+	MaxOutputTokens int           `json:"max_output_tokens,omitempty"`
+	Pricing         *ModelPricing `json:"pricing,omitempty"`
 }
 
 type OpenAIModelList struct {
