@@ -45,6 +45,9 @@ go run main.go [options]
 | `-port` | `55990` | Port to run the server on |
 | `-api-key` | `COMMANDCODE_API_KEY` env var | Optional fallback key (`/v1/auth/check` in required mode) |
 | `-api-key-mode` | `required` | `required`, `auto`, `server` or `client` key selection |
+| `-log-requests` | `true` | Log one summary line per request |
+| `-log-verbose` | `false` | Add masked detailed request records |
+| `-log-bodies` | `false` | Include masked bodies in verbose records |
 | `-version` | `false` | Print version and exit |
 
 Examples:
@@ -128,50 +131,42 @@ docker compose up -d
 
 ## Request logging
 
-Every request is logged by default so a missing API key can be traced to its
-real source. Secrets are always masked — never written in full.
+Every request writes **one summary line** to stderr (collected by `docker logs`
+or `journalctl`). Timestamps use Europe/Madrid local time with an explicit
+offset; colors are enabled only when stderr is a terminal. Errors keep the same
+single-line format with level `ERROR`.
 
 ```text
-[REQUEST] POST /v1/chat/completions host=your-host.dynamic-dns.net remote=172.18.0.3:49130 forwarded_for="203.0.113.10" real_ip="203.0.113.10" proto=HTTP/1.1 ua="opencode/latest/2.0.32/cli" content_type="application/json" accept="*/*"
-[REQUEST] headers: Accept="*/*" Authorization="user_… fp=0123abcd len=93" Content-Length="799606" Content-Type="application/json" User-Agent="opencode/latest/2.0.32/cli"
-[REQUEST] body_len=799606
-[REQUEST] credentials: header:Authorization -> user_… fp=0123abcd len=93
-[AUTH] /v1/chat/completions mode=required source=client key=user_… fp=0123abcd len=93
-[UPSTREAM] POST https://api.commandcode.ai/alpha/generate model="deepseek/deepseek-v4.1-flash" auth=user_… fp=0123abcd len=93 version="1.88.2" body_len=523000
-[POST] /v1/chat/completions done status=200 bytes=2536 in 6.18s
+2026-12-01T00:35:12+01:00 INFO req=a1b2c3d4 POST /v1/chat/completions model=deepseek/deepseek-v4.1-flash status=200 dur=1.851s ip=203.0.113.10 key=user_… fp=0123abcd len=93
 ```
 
-What each line answers:
-
-| Line | Use |
+| Field | Meaning |
 | --- | --- |
-| `[REQUEST] ...` | Real client IP (`forwarded_for` / `real_ip`), user agent, protocol |
-| `[REQUEST] headers:` | Every header received; sensitive ones masked |
-| `[REQUEST] credentials:` | Every place a key was found: headers, query, cookies, JSON body |
-| `[AUTH]` | Which key won and its source after applying `-api-key-mode` |
-| `[UPSTREAM]` | Exactly what was sent to CommandCode: model, key fingerprint, version |
-| `done status=` | HTTP status and bytes returned |
-
-`credentials: NONE FOUND` is the definitive sign that the client never sent a
-key in any recognised place. `credentials: body:api_key -> ...` shows the key
-arrived in the JSON body instead of the header — the proxy accepts that too.
+| `req=` | Short request ID (chat uses the suffix of `chatcmpl-...` from `usage.jsonl`) |
+| `model=` | Mapped model, or `-` for non-chat endpoints |
+| `status=` / `dur=` | HTTP status and elapsed time |
+| `ip=` | Client IP (forwarded header preferred) |
+| `key=` | Masked key: short prefix, stable fingerprint and length — never the full key |
 
 The fingerprint (`fp=`) is a stable hash: compare it across machines to know
 whether they are really sending the same key, without exposing it.
+
+Detailed records are opt-in with `-log-verbose`. They keep the historical
+`[REQUEST]`, `[AUTH]` and `[UPSTREAM]` prefixes, but print only a safe, masked
+set of headers (Authorization, Content-Type, User-Agent, Accept, Traceparent,
+B3 and X-Opencode-Session-Id). Query parameters that look like keys are masked,
+upstream error bodies are redacted, and bodies are included only with
+`-log-bodies` (capped at 4 KB, head and tail, keys masked).
 
 ### Log options
 
 | Flag | Env var | Default | Meaning |
 | --- | --- | --- | --- |
-| `-log-requests` | `COMMANDCODE_LOG_REQUESTS` | `true` | Full request record |
-| `-log-bodies` | `COMMANDCODE_LOG_BODIES` | `false` (Docker: `true`) | Include request/upstream bodies |
+| `-log-requests` | `COMMANDCODE_LOG_REQUESTS` | `true` | Master switch: one summary line per request; `false` disables summaries and verbose details |
+| `-log-verbose` | `COMMANDCODE_LOG_VERBOSE` | `false` | Add masked detailed records (`[REQUEST]`, `[AUTH]`, `[UPSTREAM]`) |
+| `-log-bodies` | `COMMANDCODE_LOG_BODIES` | `false` | Include masked bodies in verbose records |
 
-Bodies are capped at 4 KB, keeping the head and tail, with keys masked. Disable
-them if prompts are sensitive:
-
-```bash
-COMMANDCODE_LOG_BODIES=false docker compose up -d
-```
+`data/usage.jsonl` is written independently of these flags and is unchanged.
 
 ## Troubleshooting a 401
 
@@ -234,6 +229,24 @@ GET /v1/models
 ```
 
 Returns an OpenAI-compatible model list.
+
+### OpenCode config template
+
+```http
+GET /opencode-template.jsonc
+```
+
+Returns the full `opencode.jsonc` template with the same model catalog and
+`"apiKey": "user_CAMBIA_ESTA_CLAVE"`. It contains no secret, so it is safe to
+copy or publish. Requests that still use that placeholder are rejected with an
+explicit error telling the user to edit `providers.commandcode.settings.apiKey`.
+Override the served file with `COMMANDCODE_OPENCODE_TEMPLATE`.
+
+```bash
+curl -fsS https://your-proxy.example.com/opencode-template.jsonc \
+  -o ~/.config/opencode/opencode.jsonc
+# Then replace user_CAMBIA_ESTA_CLAVE with your own CommandCode key.
+```
 
 ### Check the API key
 

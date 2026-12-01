@@ -4,20 +4,48 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 )
 
-// sensitiveHeaders are logged masked instead of raw.
-var sensitiveHeaders = map[string]bool{
-	"authorization":       true,
-	"proxy-authorization": true,
-	"x-api-key":           true,
-	"api-key":             true,
-	"x-api-token":         true,
-	"openai-api-key":      true,
-	"x-goog-api-key":      true,
-	"cookie":              true,
+// loggedHeaders is the safe allow-list for verbose request details. Every
+// value is masked; unknown headers are never printed.
+var loggedHeaders = []string{
+	"Authorization",
+	"Content-Type",
+	"User-Agent",
+	"Accept",
+	"Traceparent",
+	"B3",
+	"X-Opencode-Session-Id",
+}
+
+var sensitiveQueryParams = map[string]bool{
+	"api_key":       true,
+	"apikey":        true,
+	"key":           true,
+	"token":         true,
+	"access_token":  true,
+	"authorization": true,
+}
+
+func redactQuery(raw string) string {
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return RedactSecrets(raw)
+	}
+	for name, vals := range values {
+		for i := range vals {
+			if sensitiveQueryParams[strings.ToLower(name)] {
+				vals[i] = MaskSecret(vals[i])
+			} else {
+				vals[i] = RedactSecrets(vals[i])
+			}
+		}
+		values[name] = vals
+	}
+	return values.Encode()
 }
 
 const (
@@ -30,27 +58,21 @@ const (
 // header, the query, cookies, body fields and all places a key was detected,
 // with keys reduced to a fingerprint.
 func (p *Proxy) LogRequest(r *http.Request, body []byte) {
-	if !p.LogRequests {
+	if !p.LogRequests || !p.Verbose {
 		return
 	}
 
 	var headers []string
-	for name, values := range r.Header {
-		lower := strings.ToLower(name)
-		for _, value := range values {
-			if sensitiveHeaders[lower] {
-				value = MaskSecret(value)
-			} else {
-				value = RedactSecrets(truncate(value, logHeaderValueLimit))
-			}
-			headers = append(headers, fmt.Sprintf("%s=%q", name, value))
+	for _, name := range loggedHeaders {
+		for _, value := range r.Header.Values(name) {
+			headers = append(headers, fmt.Sprintf("%s=%q", name, MaskSecret(truncate(value, logHeaderValueLimit))))
 		}
 	}
 	sort.Strings(headers)
 
 	query := r.URL.RawQuery
 	if query != "" {
-		query = RedactSecrets(query)
+		query = redactQuery(query)
 	}
 
 	log.Printf("[REQUEST] %s %s host=%s remote=%s forwarded_for=%q real_ip=%q proto=%s ua=%q content_type=%q accept=%q",
@@ -82,7 +104,7 @@ func (p *Proxy) LogRequest(r *http.Request, body []byte) {
 
 // LogKeyDecision records which key was selected and from where.
 func (p *Proxy) LogKeyDecision(path, source, key string) {
-	if !p.LogRequests {
+	if !p.LogRequests || !p.Verbose {
 		return
 	}
 	log.Printf("[AUTH] %s mode=%s source=%s key=%s", path, p.APIKeyMode, source, MaskSecret(key))

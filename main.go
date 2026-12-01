@@ -20,8 +20,10 @@ func main() {
 	host := flag.String("host", "", "Host to bind to (default: 127.0.0.1)")
 	apiKey := flag.String("api-key", "", "Optional fallback CommandCode API key (requires -api-key-mode auto, server or client)")
 	apiKeyMode := flag.String("api-key-mode", "required", "Which API key to use: required, auto, server or client")
-	logRequests := flag.Bool("log-requests", true, "Log every request (headers, query, body size, credential sources) with keys masked")
-	logBodies := flag.Bool("log-bodies", false, "Log request bodies too (keys are masked)")
+	logRequests := flag.Bool("log-requests", true, "Log one summary line per request with keys masked")
+	logVerbose := flag.Bool("log-verbose", false, "Also log detailed request records (headers, query, credential sources, upstream calls) with keys masked")
+	logBodies := flag.Bool("log-bodies", false, "Include masked bodies in verbose logs")
+	usageLog := flag.String("usage-log", "", "Path to append JSONL usage records for chat requests (optional)")
 	showVersion := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
 
@@ -37,6 +39,13 @@ func main() {
 	if v := os.Getenv("COMMANDCODE_LOG_BODIES"); v != "" {
 		*logBodies = v != "0" && strings.ToLower(v) != "false"
 	}
+	if v := os.Getenv("COMMANDCODE_LOG_VERBOSE"); v != "" {
+		*logVerbose = v != "0" && strings.ToLower(v) != "false"
+	}
+
+	if v := os.Getenv("COMMANDCODE_USAGE_LOG"); v != "" && *usageLog == "" {
+		*usageLog = v
+	}
 
 	if *showVersion {
 		fmt.Println(versionText())
@@ -46,14 +55,34 @@ func main() {
 	p := proxy.NewProxy(*apiKey)
 	p.APIKeyMode = proxy.NormalizeAPIKeyMode(*apiKeyMode)
 	p.LogRequests = *logRequests
+	p.Verbose = *logVerbose
 	p.LogBodies = *logBodies
 	p.Debug = debugLogging
+	if *usageLog != "" {
+		ul, err := proxy.NewUsageLogger(*usageLog)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to open usage log %s: %v\n", *usageLog, err)
+			os.Exit(1)
+		}
+		p.Usage = ul
+		defer ul.Close()
+	}
+
+	if *usageLog != "" {
+		ul, err := proxy.NewUsageLogger(*usageLog)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "failed to open usage log: %v\n", err)
+			os.Exit(1)
+		}
+		defer ul.Close()
+		p.Usage = ul
+	}
 
 	srv := server.NewServer(p)
 	srv.SetPort(*port)
 	srv.SetHost(*host)
 
-	printStartupInfo(srv)
+	printStartupInfo(srv, *usageLog)
 
 	srv.Start()
 }
@@ -66,7 +95,7 @@ func versionText() string {
 	return fmt.Sprintf("%s (latest: %s)", appVersion, latest)
 }
 
-func printStartupInfo(srv *server.Server) {
+func printStartupInfo(srv *server.Server, usageLogPath string) {
 	fmt.Println("")
 	fmt.Println("========================================")
 	fmt.Println("  CommandCode Proxy Server")
@@ -78,15 +107,21 @@ func printStartupInfo(srv *server.Server) {
 	fmt.Printf("  Port:        %s\n", srv.GetPort())
 	fmt.Printf("  API key:     %s\n", describeAPIKey(srv.Proxy))
 	fmt.Printf("  Request log: %s\n", describeRequestLog(srv.Proxy))
+	if usageLogPath != "" {
+		fmt.Printf("  Usage log:   %s\n", usageLogPath)
+	} else {
+		fmt.Println("  Usage log:   off")
+	}
 	fmt.Println("  Base URL:    https://api.commandcode.ai")
 	fmt.Println("")
 	fmt.Println("  Endpoints:")
-	fmt.Println("    POST /v1/chat/completions  (OpenAI-compatible)")
-	fmt.Println("    POST /chat/completions     (OpenAI-compatible alias)")
-	fmt.Println("    POST /v1/responses         (OpenAI Responses-compatible)")
-	fmt.Println("    GET  /v1/models            (list models)")
-	fmt.Println("    GET  /v1/auth/check        (check the API key)")
-	fmt.Println("    GET  /health               (health check)")
+	fmt.Println("    POST /v1/chat/completions       (OpenAI-compatible)")
+	fmt.Println("    POST /chat/completions          (OpenAI-compatible alias)")
+	fmt.Println("    POST /v1/responses              (OpenAI Responses-compatible)")
+	fmt.Println("    GET  /v1/models                 (list models)")
+	fmt.Println("    GET  /v1/auth/check             (check the API key)")
+	fmt.Println("    GET  /health                    (health check)")
+	fmt.Println("    GET  /opencode-template.jsonc   (shareable OpenCode config)")
 	fmt.Println("")
 	fmt.Printf("  Server running on http://%s:%s\n", srv.GetHost(), srv.GetPort())
 	fmt.Println("")
@@ -115,9 +150,11 @@ func describeRequestLog(p *proxy.Proxy) string {
 	switch {
 	case !p.LogRequests:
 		return "off"
-	case p.LogBodies:
-		return "on (headers + masked bodies)"
+	case p.Verbose && p.LogBodies:
+		return "one line/request + verbose (safe headers + masked bodies)"
+	case p.Verbose:
+		return "one line/request + verbose (safe headers, bodies off)"
 	default:
-		return "on (headers + credential sources, bodies off)"
+		return "one line/request (verbose off)"
 	}
 }

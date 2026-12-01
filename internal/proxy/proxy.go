@@ -29,6 +29,12 @@ const maxRequestBodySize = 64 << 20
 // MaxOutputTokens is the largest max_tokens value CommandCode accepts.
 const MaxOutputTokens = 200000
 
+// PlaceholderAPIKey is the value shipped in the shareable OpenCode template.
+// Requests using it are rejected with an explicit, actionable error.
+const PlaceholderAPIKey = "user_CAMBIA_ESTA_CLAVE"
+
+const placeholderKeyMessage = "Has copiado la plantilla sin cambiar la clave: edita providers.commandcode.settings.apiKey en tu opencode.jsonc y sustituye " + PlaceholderAPIKey + " por tu clave de CommandCode (user_...)."
+
 // API key resolution modes.
 const (
 	APIKeyModeAuto     = "auto"
@@ -82,7 +88,9 @@ type Proxy struct {
 	Client      *http.Client
 	Debug       bool
 	LogRequests bool
+	Verbose     bool
 	LogBodies   bool
+	Usage       *UsageLogger
 }
 
 // NewProxy creates a new proxy instance
@@ -173,7 +181,7 @@ func (p *Proxy) CreateUpstreamRequest(ctx context.Context, ccBody api.CCRequestB
 	ccReq.Header.Set("x-cli-environment", "production")
 	ccReq.Header.Set("Accept", "text/event-stream")
 
-	if p.LogRequests {
+	if p.LogRequests && p.Verbose {
 		log.Printf("[UPSTREAM] POST %s model=%q auth=%s version=%q body_len=%d",
 			p.BaseURL+"/alpha/generate", ccBody.Params.Model, MaskSecret(apiKey),
 			ccReq.Header.Get("x-command-code-version"), len(reqJSON))
@@ -359,6 +367,60 @@ type contextKey string
 
 const loggedRequestKey contextKey = "loggedRequest"
 
+func (p *Proxy) logChatUsage(endpoint string, started time.Time, req api.OpenAIChatRequest, mappedModel, requestID, keyFP string, status int, usage *api.OpenAIUsage, errMsg string) {
+	if p.Usage == nil {
+		return
+	}
+	rec := UsageRecord{
+		Timestamp:   started.UTC().Format(time.RFC3339Nano),
+		RequestID:   requestID,
+		Endpoint:    endpoint,
+		KeyFP:       keyFP,
+		Model:       req.Model,
+		MappedModel: mappedModel,
+		Stream:      req.Stream,
+		Status:      status,
+		DurationMS:  time.Since(started).Milliseconds(),
+		Error:       errMsg,
+	}
+	if usage != nil {
+		rec.InputTokens = usage.PromptTokens
+		rec.OutputTokens = usage.CompletionTokens
+		rec.TotalTokens = usage.TotalTokens
+		if usage.PromptTokensDetails != nil {
+			rec.CacheReadTokens = usage.PromptTokensDetails.CachedTokens
+		}
+	}
+	p.Usage.Write(rec)
+}
+
+func toOpenAIUsage(u *struct {
+	InputTokens       int `json:"inputTokens"`
+	OutputTokens      int `json:"outputTokens"`
+	CachedInputTokens int `json:"cachedInputTokens"`
+	InputTokenDetails *struct {
+		NoCacheTokens   int `json:"noCacheTokens"`
+		CacheReadTokens int `json:"cacheReadTokens"`
+	} `json:"inputTokenDetails"`
+}) *api.OpenAIUsage {
+	if u == nil {
+		return nil
+	}
+	cacheRead := u.CachedInputTokens
+	if cacheRead == 0 && u.InputTokenDetails != nil {
+		cacheRead = u.InputTokenDetails.CacheReadTokens
+	}
+	usage := &api.OpenAIUsage{
+		PromptTokens:     u.InputTokens,
+		CompletionTokens: u.OutputTokens,
+		TotalTokens:      u.InputTokens + u.OutputTokens,
+	}
+	if cacheRead > 0 {
+		usage.PromptTokensDetails = &api.PromptTokensDetails{CachedTokens: cacheRead}
+	}
+	return usage
+}
+
 // HandleChatCompletions handles the /v1/chat/completions endpoint
 func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -366,8 +428,27 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	started := time.Now()
+	requestID := "chatcmpl-" + uuid.New().String()[:29]
+	if info := SummaryFromContext(r.Context()); info != nil {
+		info.ID = requestID[len(requestID)-8:]
+	}
+	endpoint := r.URL.Path
+	var loggedReq api.OpenAIChatRequest
+	mappedModel := ""
+	keyFP := ""
+	status := http.StatusOK
+	var usage *api.OpenAIUsage
+	errMsg := ""
+	logUsage := func() {
+		p.logChatUsage(endpoint, started, loggedReq, mappedModel, requestID, keyFP, status, usage, errMsg)
+	}
+
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBodySize))
 	if err != nil {
+		status = http.StatusBadRequest
+		errMsg = "failed to read body"
+		logUsage()
 		p.writeOpenAIError(w, http.StatusBadRequest, "Failed to read body", "invalid_request_error")
 		return
 	}
@@ -376,14 +457,31 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	apiKey, keySource := resolveAPIKey(requestAPIKey(r, body), p.APIKey, p.APIKeyMode)
+	keyFP = FingerprintSecret(apiKey)
+	if info := SummaryFromContext(r.Context()); info != nil {
+		info.KeyMask = MaskSecret(apiKey)
+	}
 	p.LogKeyDecision(r.URL.Path, keySource, apiKey)
+	if apiKey == PlaceholderAPIKey {
+		status = http.StatusUnauthorized
+		errMsg = "placeholder api key"
+		logUsage()
+		p.writeOpenAIError(w, http.StatusUnauthorized, placeholderKeyMessage, "authentication_error")
+		return
+	}
 	if apiKey == "" {
+		status = http.StatusUnauthorized
+		errMsg = "missing api key"
+		logUsage()
 		p.writeOpenAIError(w, http.StatusUnauthorized,
 			"API key required. Send your own CommandCode API key (it starts with user_) in the Authorization header.",
 			"authentication_error")
 		return
 	}
 	if p.APIKeyMode == APIKeyModeRequired && !looksLikeCommandCodeKey(apiKey) {
+		status = http.StatusUnauthorized
+		errMsg = "invalid api key format"
+		logUsage()
 		p.writeOpenAIError(w, http.StatusUnauthorized,
 			fmt.Sprintf("Invalid API key %s: CommandCode keys start with user_. Get yours at https://commandcode.ai/settings/keys.", maskAPIKey(apiKey)),
 			"authentication_error")
@@ -394,11 +492,18 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	var openAIReq api.OpenAIChatRequest
 	if err := json.Unmarshal(body, &openAIReq); err != nil {
+		status = http.StatusBadRequest
+		errMsg = "invalid json"
+		logUsage()
 		p.writeOpenAIError(w, http.StatusBadRequest, fmt.Sprintf("Invalid JSON: %s", err.Error()), "invalid_request_error")
 		return
 	}
+	loggedReq = openAIReq
 
 	if len(openAIReq.Messages) == 0 {
+		status = http.StatusBadRequest
+		errMsg = "missing messages"
+		logUsage()
 		p.writeOpenAIError(w, http.StatusBadRequest, "messages array is required", "invalid_request_error")
 		return
 	}
@@ -406,13 +511,23 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// Build CommandCode request
 	ccBody, err := p.BuildRequest(openAIReq)
 	if err != nil {
+		status = http.StatusInternalServerError
+		errMsg = "failed to build request"
+		logUsage()
 		p.writeOpenAIError(w, http.StatusInternalServerError, "Failed to build request", "server_error")
 		return
+	}
+	mappedModel = ccBody.Params.Model
+	if info := SummaryFromContext(r.Context()); info != nil {
+		info.Model = mappedModel
 	}
 
 	// Create upstream request
 	ccReq, err := p.CreateUpstreamRequest(r.Context(), ccBody, apiKey)
 	if err != nil {
+		status = http.StatusInternalServerError
+		errMsg = "failed to create upstream request"
+		logUsage()
 		p.writeOpenAIError(w, http.StatusInternalServerError, "Failed to create upstream request", "server_error")
 		return
 	}
@@ -420,6 +535,9 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// Call upstream
 	ccResp, err := p.CallUpstream(ccReq)
 	if err != nil {
+		status = http.StatusBadGateway
+		errMsg = err.Error()
+		logUsage()
 		p.writeOpenAIError(w, http.StatusBadGateway, err.Error(), "api_error")
 		return
 	}
@@ -427,36 +545,43 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	if ccResp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(ccResp.Body)
-		message := fmt.Sprintf("Upstream error: %s", string(errBody))
-		log.Printf("[ERROR] Upstream returned %d: %s", ccResp.StatusCode, string(errBody))
-		if ccResp.StatusCode == http.StatusUnauthorized {
-			message = fmt.Sprintf("CommandCode rejected the API key sent by the proxy (source: %s, key: %s). If the same key works elsewhere, compare fingerprints: a different fp means it is a different key. Verify or rotate it at https://commandcode.ai/settings/keys. Upstream: %s", keySource, MaskSecret(apiKey), string(errBody))
-			log.Printf("[ERROR] Rejected key source=%s key=%s reference_key=%s", keySource, MaskSecret(apiKey), MaskSecret(p.APIKey))
+		safeErrBody := RedactSecrets(summarizeForLog(string(errBody)))
+		message := fmt.Sprintf("Upstream error: %s", safeErrBody)
+		if p.LogRequests && p.Verbose {
+			log.Printf("[ERROR] Upstream returned %d: %s", ccResp.StatusCode, safeErrBody)
 		}
-		status := http.StatusBadGateway
+		if ccResp.StatusCode == http.StatusUnauthorized {
+			message = fmt.Sprintf("CommandCode rejected the API key sent by the proxy (source: %s, key: %s). If the same key works elsewhere, compare fingerprints: a different fp means it is a different key. Verify or rotate it at https://commandcode.ai/settings/keys. Upstream: %s", keySource, MaskSecret(apiKey), safeErrBody)
+			if p.LogRequests && p.Verbose {
+				log.Printf("[ERROR] Rejected key source=%s key=%s reference_key=%s", keySource, MaskSecret(apiKey), MaskSecret(p.APIKey))
+			}
+		}
+		status = http.StatusBadGateway
 		if ccResp.StatusCode >= http.StatusBadRequest && ccResp.StatusCode < http.StatusInternalServerError {
 			status = ccResp.StatusCode
 		}
+		errMsg = fmt.Sprintf("upstream %d", ccResp.StatusCode)
+		logUsage()
 		p.writeOpenAIError(w, status, message, "api_error")
 		return
 	}
 
-	requestID := "chatcmpl-" + uuid.New().String()[:29]
 	created := time.Now().Unix()
 
 	if openAIReq.Stream {
-		p.StreamResponse(w, r, ccResp, requestID, ccBody.Params.Model, created)
+		usage = p.StreamResponse(w, r, ccResp, requestID, ccBody.Params.Model, created)
 	} else {
-		p.NonStreamResponse(w, ccResp, requestID, ccBody.Params.Model, created)
+		usage = p.NonStreamResponse(w, ccResp, requestID, ccBody.Params.Model, created)
 	}
+	logUsage()
 }
 
 // StreamResponse handles streaming response from CommandCode to OpenAI SSE
-func (p *Proxy) StreamResponse(w http.ResponseWriter, r *http.Request, ccResp *http.Response, requestID, model string, created int64) {
+func (p *Proxy) StreamResponse(w http.ResponseWriter, r *http.Request, ccResp *http.Response, requestID, model string, created int64) *api.OpenAIUsage {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		p.writeOpenAIError(w, http.StatusInternalServerError, "Streaming not supported", "server_error")
-		return
+		return nil
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -469,11 +594,12 @@ func (p *Proxy) StreamResponse(w http.ResponseWriter, r *http.Request, ccResp *h
 	sentRole := false
 	toolCallIndex := 0
 	toolCallIndexes := map[string]int{}
+	var finalUsage *api.OpenAIUsage
 
 	for scanner.Scan() {
 		select {
 		case <-r.Context().Done():
-			return
+			return finalUsage
 		default:
 		}
 
@@ -645,30 +771,32 @@ func (p *Proxy) StreamResponse(w http.ResponseWriter, r *http.Request, ccResp *h
 				}},
 			})
 			if event.TotalUsage != nil {
+				finalUsage = toOpenAIUsage(event.TotalUsage)
 				p.WriteSSE(w, flusher, api.OpenAIChatResponse{
 					ID:      requestID,
 					Object:  "chat.completion.chunk",
 					Created: created,
 					Model:   model,
 					Choices: []api.OpenAIChoice{},
-					Usage: &api.OpenAIUsage{
-						PromptTokens:     event.TotalUsage.InputTokens,
-						CompletionTokens: event.TotalUsage.OutputTokens,
-						TotalTokens:      event.TotalUsage.InputTokens + event.TotalUsage.OutputTokens,
-					},
+					Usage:   finalUsage,
 				})
 			}
 			fmt.Fprintf(w, "data: [DONE]\n\n")
 			flusher.Flush()
 
 		case "error":
-			log.Printf("[ERROR] Stream error: %v", event.Error)
+			if p.LogRequests && p.Verbose {
+				log.Printf("[ERROR] Stream error: %v", event.Error)
+			}
 		}
 	}
 
 	if err := scanner.Err(); err != nil && err != io.EOF {
-		log.Printf("[ERROR] Scanner error: %v", err)
+		if p.LogRequests && p.Verbose {
+			log.Printf("[ERROR] Scanner error: %v", err)
+		}
 	}
+	return finalUsage
 }
 
 // WriteSSE writes a Server-Sent Event
@@ -679,13 +807,13 @@ func (p *Proxy) WriteSSE(w io.Writer, flusher http.Flusher, resp api.OpenAIChatR
 }
 
 // NonStreamResponse handles non-streaming response
-func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, requestID, model string, created int64) {
+func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, requestID, model string, created int64) *api.OpenAIUsage {
 	scanner := bufio.NewScanner(ccResp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 
 	var content strings.Builder
 	var reasoning strings.Builder
-	var inputTokens, outputTokens int
+	var inputTokens, outputTokens, cacheReadTokens int
 	var hasToolCalls bool
 	var toolCalls []api.ToolCall
 	toolCallByID := map[string]int{}
@@ -774,9 +902,15 @@ func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, 
 			if event.TotalUsage != nil {
 				inputTokens = event.TotalUsage.InputTokens
 				outputTokens = event.TotalUsage.OutputTokens
+				cacheReadTokens = event.TotalUsage.CachedInputTokens
+				if cacheReadTokens == 0 && event.TotalUsage.InputTokenDetails != nil {
+					cacheReadTokens = event.TotalUsage.InputTokenDetails.CacheReadTokens
+				}
 			}
 		case "error":
-			log.Printf("[ERROR] Stream error: %v", event.Error)
+			if p.LogRequests && p.Verbose {
+				log.Printf("[ERROR] Stream error: %v", event.Error)
+			}
 		}
 	}
 
@@ -792,6 +926,15 @@ func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, 
 		finishReason = "tool_calls"
 	}
 
+	usage := &api.OpenAIUsage{
+		PromptTokens:     inputTokens,
+		CompletionTokens: outputTokens,
+		TotalTokens:      inputTokens + outputTokens,
+	}
+	if cacheReadTokens > 0 {
+		usage.PromptTokensDetails = &api.PromptTokensDetails{CachedTokens: cacheReadTokens}
+	}
+
 	response := api.OpenAIChatResponse{
 		ID:      requestID,
 		Object:  "chat.completion",
@@ -802,15 +945,12 @@ func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, 
 			Message:      msg,
 			FinishReason: &finishReason,
 		}},
-		Usage: &api.OpenAIUsage{
-			PromptTokens:     inputTokens,
-			CompletionTokens: outputTokens,
-			TotalTokens:      inputTokens + outputTokens,
-		},
+		Usage: usage,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
+	return usage
 }
 
 func (p *Proxy) HandleResponses(w http.ResponseWriter, r *http.Request) {
@@ -957,14 +1097,20 @@ func (p *Proxy) HandleKeyCheck(w http.ResponseWriter, r *http.Request) {
 	if diagnosticOnly {
 		response["note"] = "required mode: the configured key is only checked here, never used for chat"
 	}
-	if apiKey == "" {
+	if apiKey == PlaceholderAPIKey {
+		response["error"] = placeholderKeyMessage
+	} else if apiKey == "" {
 		response["error"] = "no API key available"
 	} else if err := p.CheckAPIKey(r.Context(), apiKey); err != nil {
 		response["error"] = err.Error()
-		log.Printf("[AUTH] check mode=%s source=%s key=%s status=invalid error=%q", p.APIKeyMode, keySource, MaskSecret(apiKey), err.Error())
+		if p.LogRequests && p.Verbose {
+			log.Printf("[AUTH] check mode=%s source=%s key=%s status=invalid error=%q", p.APIKeyMode, keySource, MaskSecret(apiKey), err.Error())
+		}
 	} else {
 		response["valid"] = true
-		log.Printf("[AUTH] check mode=%s source=%s key=%s status=valid", p.APIKeyMode, keySource, MaskSecret(apiKey))
+		if p.LogRequests && p.Verbose {
+			log.Printf("[AUTH] check mode=%s source=%s key=%s status=valid", p.APIKeyMode, keySource, MaskSecret(apiKey))
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -1014,8 +1160,8 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "Qwen/Qwen3.7-Flash", Object: "model", Created: 0, OwnedBy: "qwen", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.03, OutputPerMillion: 0.13, CacheReadPerMillion: 0.006}},
 			{ID: "Qwen/Qwen3.6-Max-Preview", Object: "model", Created: 0, OwnedBy: "qwen", ContextLength: 200000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.30, OutputPerMillion: 7.80, CacheReadPerMillion: 0.26}},
 			{ID: "Qwen/Qwen3.6-Plus", Object: "model", Created: 0, OwnedBy: "qwen", ContextLength: 200000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.50, OutputPerMillion: 3.00, CacheReadPerMillion: 0.10}},
+			{ID: "Qwen/Qwen4-Max", Object: "model", Created: 0, OwnedBy: "qwen", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.50, OutputPerMillion: 4.50, CacheReadPerMillion: 0.075}},
 			// StepFun
-			{ID: "stepfun/Step-5-Preview", Object: "model", Created: 0, OwnedBy: "stepfun", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.00, OutputPerMillion: 2.70, CacheReadPerMillion: 0.05}},
 			{ID: "stepfun/Step-3.7-Flash", Object: "model", Created: 0, OwnedBy: "stepfun", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.20, OutputPerMillion: 1.15, CacheReadPerMillion: 0.04}},
 			{ID: "stepfun/Step-3.5-Flash", Object: "model", Created: 0, OwnedBy: "stepfun", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.09, OutputPerMillion: 0.30, CacheReadPerMillion: 0.02}},
 			// Xiaomi
@@ -1027,6 +1173,8 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			// Tencent
 			{ID: "tencent/hy3-paid", Object: "model", Created: 0, OwnedBy: "tencent", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.14, OutputPerMillion: 0.58, CacheReadPerMillion: 0.035}},
 			{ID: "tencent/hy4-preview", Object: "model", Created: 0, OwnedBy: "tencent", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.834, OutputPerMillion: 2.501, CacheReadPerMillion: 0.042}},
+			{ID: "tencent/hy4-flash", Object: "model", Created: 0, OwnedBy: "tencent", ContextLength: 1024000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.07, OutputPerMillion: 0.281, CacheReadPerMillion: 0.003}},
+			{ID: "tencent/hy4", Object: "model", Created: 0, OwnedBy: "tencent", ContextLength: 1024000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.834, OutputPerMillion: 2.501, CacheReadPerMillion: 0.042}},
 			// OpenAI
 			{ID: "gpt-6-luna", Object: "model", Created: 0, OwnedBy: "openai", ContextLength: 1050000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.01}},
 			{ID: "gpt-5.6-luna", Object: "model", Created: 0, OwnedBy: "openai", ContextLength: 1050000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.20, OutputPerMillion: 1.20, CacheReadPerMillion: 0.02}},
@@ -1036,21 +1184,24 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "meituan/LongCat-2.0", Object: "model", Created: 0, OwnedBy: "meituan", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 1.20, CacheReadPerMillion: 0.006}},
 			// inclusionAI
 			{ID: "inclusionai/ling-3.1-flash", Object: "model", Created: 0, OwnedBy: "inclusionai", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 0.90, CacheReadPerMillion: 0.06}},
+			{ID: "inclusionai/ling-3.1-flash-1019", Object: "model", Created: 0, OwnedBy: "inclusionai", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 0.90, CacheReadPerMillion: 0.06}},
 			// Mistral AI
 			{ID: "mistral/mistral-large-4", Object: "model", Created: 0, OwnedBy: "mistralai", ContextLength: 524288, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.36, OutputPerMillion: 4.18, CacheReadPerMillion: 0.14}},
 			// Meta
 			{ID: "meta/muse-spark-open", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.25, OutputPerMillion: 4.25, CacheReadPerMillion: 0.15}},
 			{ID: "meta/muse-spark-1.3-contributor", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.20, CacheReadPerMillion: 0.002}},
 			{ID: "meta/muse-spark-1.2-contributor", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.20, CacheReadPerMillion: 0.002}},
+			{ID: "meta/muse-ember", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.004}},
 			// Thinking Machines
 			{ID: "thinkingmachines/inkling", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.00, OutputPerMillion: 4.05, CacheReadPerMillion: 0.17}},
 			{ID: "thinkingmachines/inkling-small", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.50, OutputPerMillion: 1.20, CacheReadPerMillion: 0.10}},
+			{ID: "thinkingmachines/inkling-2-mini", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.075, OutputPerMillion: 0.30, CacheReadPerMillion: 0.015}},
 			// Ornith
 			{ID: "ornith/ornith-1.5-122b", Object: "model", Created: 0, OwnedBy: "ornith", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.16, OutputPerMillion: 0.64, CacheReadPerMillion: 0.02}},
-			// Free models included on Go
-			{ID: "reflection/beam:free", Object: "model", Created: 0, OwnedBy: "reflection", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			// Stealth
 			{ID: "stealth/glyph-cluster:free", Object: "model", Created: 0, OwnedBy: "stealth", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
-			{ID: "poolside/laguna-s-2.1-free", Object: "model", Created: 0, OwnedBy: "poolside", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			// Recursive
+			{ID: "recursive/flint-v1.0:free", Object: "model", Created: 0, OwnedBy: "recursive", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 		},
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -71,7 +71,12 @@ type CCStreamEvent struct {
 		StatusCode *int   `json:"statusCode"`
 	} `json:"error"`
 	TotalUsage *struct {
-		InputTokens  int `json:"inputTokens"`
-		OutputTokens int `json:"outputTokens"`
+		InputTokens       int `json:"inputTokens"`
+		OutputTokens      int `json:"outputTokens"`
+		CachedInputTokens int `json:"cachedInputTokens"`
+		InputTokenDetails *struct {
+			NoCacheTokens   int `json:"noCacheTokens"`
+			CacheReadTokens int `json:"cacheReadTokens"`
+		} `json:"inputTokenDetails"`
 	} `json:"totalUsage"`
 }

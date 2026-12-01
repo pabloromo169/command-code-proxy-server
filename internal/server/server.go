@@ -2,7 +2,9 @@ package server
 
 import (
 	"log"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/dev2k6/command-code-proxy-server/internal/proxy"
@@ -20,22 +22,23 @@ type Server struct {
 }
 
 // NewServer creates a new server instance
-func NewServer(proxy *proxy.Proxy) *Server {
+func NewServer(p *proxy.Proxy) *Server {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/chat/completions", logger(proxy.HandleChatCompletions))
-	mux.HandleFunc("/chat/completions", logger(proxy.HandleChatCompletions))
-	mux.HandleFunc("/v1/responses", logger(proxy.HandleResponses))
-	mux.HandleFunc("/v1/models", logger(proxy.HandleModels))
-	mux.HandleFunc("/v1/auth/check", logger(proxy.HandleKeyCheck))
-	mux.HandleFunc("/health", logger(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/chat/completions", logger(p, p.HandleChatCompletions))
+	mux.HandleFunc("/chat/completions", logger(p, p.HandleChatCompletions))
+	mux.HandleFunc("/v1/responses", logger(p, p.HandleResponses))
+	mux.HandleFunc("/v1/models", logger(p, p.HandleModels))
+	mux.HandleFunc("/v1/auth/check", logger(p, p.HandleKeyCheck))
+	mux.HandleFunc("/health", logger(p, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"status":"ok"}`))
 	}))
+	mux.HandleFunc("/opencode-template.jsonc", logger(p, p.HandleOpenCodeTemplate))
 
 	return &Server{
 		Port:    defaultPort,
 		Host:    defaultHost,
-		Proxy:   proxy,
+		Proxy:   p,
 		Handler: mux,
 	}
 }
@@ -91,17 +94,42 @@ func (s *statusRecorder) Flush() {
 	}
 }
 
-// logger is a middleware for logging requests
-func logger(next http.HandlerFunc) http.HandlerFunc {
+// requestIP returns the client IP, preferring the proxy headers.
+func requestIP(r *http.Request) string {
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		return strings.TrimSpace(strings.Split(forwarded, ",")[0])
+	}
+	if real := r.Header.Get("X-Real-Ip"); real != "" {
+		return strings.TrimSpace(real)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// logger emits exactly one readable summary line per request.
+func logger(p *proxy.Proxy, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		info := proxy.NewSummaryInfo()
+		r = r.WithContext(proxy.WithSummary(r.Context(), info))
 		recorder := &statusRecorder{ResponseWriter: w}
-		log.Printf("[%s] %s %s", r.Method, r.URL.Path, r.RemoteAddr)
 		next(recorder, r)
 		if recorder.status == 0 {
 			recorder.status = http.StatusOK
 		}
-		log.Printf("[%s] %s done status=%d bytes=%d in %v", r.Method, r.URL.Path, recorder.status, recorder.bytes, time.Since(start))
+		if p.LogRequests {
+			proxy.LogSummary(proxy.Summary{
+				Started: start,
+				Method:  r.Method,
+				Path:    r.URL.Path,
+				Status:  recorder.status,
+				IP:      requestIP(r),
+				Info:    info,
+			})
+		}
 	}
 }
 
