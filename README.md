@@ -421,3 +421,10 @@ https://registry.npmjs.org/command-code/latest
 
 The fetched version is cached for 30 minutes. If the registry request fails, the proxy uses the last cached version, or `unknown` if no version has been fetched yet.
 
+## Shareable OpenCode template
+
+`GET /opencode-template.jsonc` returns a **minimal** config containing only
+`$schema` and `providers.commandcode`. It never includes MCP servers, agents,
+other providers, or real credentials: the API key is replaced with
+`user_CAMBIA_ESTA_CLAVE` and `baseURL` points at the public Funnel endpoint.
+Keep it that way — this endpoint is reachable from the internet.
