@@ -1,0 +1,72 @@
+name: release
+
+# Builds the three standalone binaries and publishes a GitHub release.
+# Triggered by pushing a version tag (v1.0.9, v2.0.0, ...) or manually.
+#
+# Note: this does NOT deploy to the your device phone. That device lives on a private
+# LAN (your-device.example.com) and is only reachable from your-host over SSH. The deploy
+# to the phone stays local (see scripts/README.md and sync_go_models.py).
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (e.g. v1.0.9)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify tag matches appVersion
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app=$(grep -oP 'const appVersion = "v\K[^"]+' main.go)
+          echo "tag=$tag appVersion=$app"
+          test "$tag" = "$app" || {
+            echo "::error::Tag v$tag does not match main.go appVersion v$app"
+            exit 1
+          }
+
+      - name: Build binaries
+        run: |
+          set -eu
+          mkdir -p bin
+          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -o bin/command-code-proxy .
+          CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -o bin/command-code-proxy-arm64 .
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o bin/command-code-proxy.exe .
+          sha256sum bin/*
+
+      - name: Create release and upload binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          gh release view "$TAG" >/dev/null 2>&1 && \
+            gh release delete "$TAG" --yes --cleanup-tag=false || true
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --generate-notes \
+            bin/command-code-proxy \
+            bin/command-code-proxy-arm64 \
+            bin/command-code-proxy.exe
