@@ -17,3 +17,6 @@ Thumbs.db
 
 # Local secrets
 .env
+
+# Runtime data (usage log and generated template)
+data/
