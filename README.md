@@ -426,5 +426,6 @@ The fetched version is cached for 30 minutes. If the registry request fails, the
 `GET /opencode-template.jsonc` returns a **minimal** config containing only
 `$schema` and `providers.commandcode`. It never includes MCP servers, agents,
 other providers, or real credentials: the API key is replaced with
-`user_CAMBIA_ESTA_CLAVE` and `baseURL` points at the public Funnel endpoint.
-Keep it that way — this endpoint is reachable from the internet.
+`user_CAMBIA_ESTA_CLAVE`. Keep it that way — this endpoint may be reachable
+from the internet. If you publish it, set the served file's `baseURL` to the
+public proxy address before sharing it.
