@@ -420,3 +420,4 @@ https://registry.npmjs.org/command-code/latest
 ```
 
 The fetched version is cached for 30 minutes. If the registry request fails, the proxy uses the last cached version, or `unknown` if no version has been fetched yet.
+
