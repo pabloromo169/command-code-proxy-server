@@ -1142,6 +1142,7 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "minimax/minimax-m3.1-flash", Object: "model", Created: 0, OwnedBy: "minimaxai", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.15, OutputPerMillion: 0.60, CacheReadPerMillion: 0.015}},
 			{ID: "MiniMaxAI/MiniMax-M2.7", Object: "model", Created: 0, OwnedBy: "minimaxai", ContextLength: 200000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 1.20, CacheReadPerMillion: 0.06}},
 			{ID: "MiniMaxAI/MiniMax-M2.5", Object: "model", Created: 0, OwnedBy: "minimaxai", ContextLength: 200000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 1.20, CacheReadPerMillion: 0.03}},
+			{ID: "minimax/minimax-m4", Object: "model", Created: 0, OwnedBy: "minimaxai", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.80, OutputPerMillion: 3.10, CacheReadPerMillion: 0.05}},
 			// DeepSeek
 			{ID: "deepseek/deepseek-v4.1-flash", Object: "model", Created: 0, OwnedBy: "deepseek", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.15, OutputPerMillion: 0.60, CacheReadPerMillion: 0.003}},
 			{ID: "deepseek/deepseek-v4.1-flash-fast", Object: "model", Created: 0, OwnedBy: "deepseek", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.16, OutputPerMillion: 0.58, CacheReadPerMillion: 0.016}},
@@ -1196,12 +1197,20 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "thinkingmachines/inkling", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.00, OutputPerMillion: 4.05, CacheReadPerMillion: 0.17}},
 			{ID: "thinkingmachines/inkling-small", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.50, OutputPerMillion: 1.20, CacheReadPerMillion: 0.10}},
 			{ID: "thinkingmachines/inkling-2-mini", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.075, OutputPerMillion: 0.30, CacheReadPerMillion: 0.015}},
+			{ID: "thinkingmachines/inkling-2-small", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 1.00, CacheReadPerMillion: 0.03}},
 			// Ornith
 			{ID: "ornith/ornith-1.5-122b", Object: "model", Created: 0, OwnedBy: "ornith", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.16, OutputPerMillion: 0.64, CacheReadPerMillion: 0.02}},
 			// Stealth
 			{ID: "stealth/glyph-cluster:free", Object: "model", Created: 0, OwnedBy: "stealth", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			{ID: "stealth/tinsel-alpha:free", Object: "model", Created: 0, OwnedBy: "stealth", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			// amazon
+			{ID: "amazon/ergo-1.0", Object: "model", Created: 0, OwnedBy: "amazon", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.00, OutputPerMillion: 3.00, CacheReadPerMillion: 0.03}},
 			// Recursive
-			{ID: "recursive/flint-v1.0:free", Object: "model", Created: 0, OwnedBy: "recursive", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			{ID: "recursive/flint-v1.1:free", Object: "model", Created: 0, OwnedBy: "recursive", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			// reflectionai
+			{ID: "reflection/beam-contributor:free", Object: "model", Created: 0, OwnedBy: "reflectionai", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			// subquadratic
+			{ID: "subquadratic/subq-savant-1.4", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 		},
 	}
 	w.Header().Set("Content-Type", "application/json")
