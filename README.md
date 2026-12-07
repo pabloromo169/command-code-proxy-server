@@ -237,7 +237,7 @@ GET /opencode-template.jsonc
 ```
 
 Returns the full `opencode.jsonc` template with the same model catalog and
-`"apiKey": "user_CAMBIA_ESTA_CLAVE"`. It contains no secret, so it is safe to
+`"apiKey": "user_CHANGEME"`. It contains no secret, so it is safe to
 copy or publish. Requests that still use that placeholder are rejected with an
 explicit error telling the user to edit `providers.commandcode.settings.apiKey`.
 Override the served file with `COMMANDCODE_OPENCODE_TEMPLATE`.
@@ -245,7 +245,7 @@ Override the served file with `COMMANDCODE_OPENCODE_TEMPLATE`.
 ```bash
 curl -fsS https://your-proxy.example.com/opencode-template.jsonc \
   -o ~/.config/opencode/opencode.jsonc
-# Then replace user_CAMBIA_ESTA_CLAVE with your own CommandCode key.
+# Then replace user_CHANGEME with your own CommandCode key.
 ```
 
 ### Check the API key
@@ -426,6 +426,6 @@ The fetched version is cached for 30 minutes. If the registry request fails, the
 `GET /opencode-template.jsonc` returns a **minimal** config containing only
 `$schema` and `providers.commandcode`. It never includes MCP servers, agents,
 other providers, or real credentials: the API key is replaced with
-`user_CAMBIA_ESTA_CLAVE`. Keep it that way — this endpoint may be reachable
+`user_CHANGEME`. Keep it that way — this endpoint may be reachable
 from the internet. If you publish it, set the served file's `baseURL` to the
 public proxy address before sharing it.

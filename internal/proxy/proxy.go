@@ -31,7 +31,7 @@ const MaxOutputTokens = 200000
 
 // PlaceholderAPIKey is the value shipped in the shareable OpenCode template.
 // Requests using it are rejected with an explicit, actionable error.
-const PlaceholderAPIKey = "user_CAMBIA_ESTA_CLAVE"
+const PlaceholderAPIKey = "user_CHANGEME"
 
 const placeholderKeyMessage = "Has copiado la plantilla sin cambiar la clave: edita providers.commandcode.settings.apiKey en tu opencode.jsonc y sustituye " + PlaceholderAPIKey + " por tu clave de CommandCode (user_...)."
 
