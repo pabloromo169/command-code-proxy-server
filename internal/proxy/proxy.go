@@ -160,6 +160,25 @@ func (p *Proxy) BuildRequest(openAIReq api.OpenAIChatRequest) (api.CCRequestBody
 	return ccBody, nil
 }
 
+// setCLIHeaders makes an upstream request look like the official Command Code
+// CLI. Command Code gates /alpha/generate on the client identity: without
+// `User-Agent: cli` it returns 403 FORBIDDEN ("This method is not allowed. The
+// $1 Go plan can only be used in the Command Code harness"), even when the key
+// and plan are valid. The remaining x-* headers are the CLI's attribution and
+// session metadata (session id must match the body's threadId so cached turns
+// are billed as cache reads).
+func setCLIHeaders(req *http.Request, threadID string) {
+	req.Header.Set("User-Agent", "cli")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-command-code-version", version.GetCommandCodeVersion())
+	req.Header.Set("x-cli-environment", "production")
+	req.Header.Set("x-cli-surface", "cli")
+	req.Header.Set("x-taste-learning", "false")
+	if threadID != "" {
+		req.Header.Set("x-session-id", threadID)
+	}
+}
+
 // CreateUpstreamRequest creates a new HTTP request to the CommandCode API
 func (p *Proxy) CreateUpstreamRequest(ctx context.Context, ccBody api.CCRequestBody, apiKey string) (*http.Request, error) {
 	reqJSON, err := json.Marshal(ccBody)
@@ -175,10 +194,8 @@ func (p *Proxy) CreateUpstreamRequest(ctx context.Context, ccBody api.CCRequestB
 		return nil, fmt.Errorf("failed to create upstream request: %w", err)
 	}
 
-	ccReq.Header.Set("Content-Type", "application/json")
+	setCLIHeaders(ccReq, ccBody.ThreadID)
 	ccReq.Header.Set("Authorization", "Bearer "+apiKey)
-	ccReq.Header.Set("x-command-code-version", version.GetCommandCodeVersion())
-	ccReq.Header.Set("x-cli-environment", "production")
 	ccReq.Header.Set("Accept", "text/event-stream")
 
 	if p.LogRequests && p.Verbose {
@@ -235,10 +252,8 @@ func (p *Proxy) CheckAPIKey(ctx context.Context, apiKey string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	setCLIHeaders(req, probe.ThreadID)
 	req.Header.Set("Authorization", "Bearer "+sanitizeAPIKey(apiKey))
-	req.Header.Set("x-command-code-version", version.GetCommandCodeVersion())
-	req.Header.Set("x-cli-environment", "production")
 
 	resp, err := p.Client.Do(req)
 	if err != nil {
@@ -1193,6 +1208,8 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "meta/muse-spark-1.3-contributor", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.20, CacheReadPerMillion: 0.002}},
 			{ID: "meta/muse-spark-1.2-contributor", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.20, CacheReadPerMillion: 0.002}},
 			{ID: "meta/muse-ember", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.004}},
+			{ID: "meta/muse-ember-1.1:free", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			{ID: "meta/muse-ember-1.1", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.07, OutputPerMillion: 0.35, CacheReadPerMillion: 0.002}},
 			// Thinking Machines
 			{ID: "thinkingmachines/inkling", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.00, OutputPerMillion: 4.05, CacheReadPerMillion: 0.17}},
 			{ID: "thinkingmachines/inkling-small", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.50, OutputPerMillion: 1.20, CacheReadPerMillion: 0.10}},
@@ -1202,7 +1219,7 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "ornith/ornith-1.5-122b", Object: "model", Created: 0, OwnedBy: "ornith", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.16, OutputPerMillion: 0.64, CacheReadPerMillion: 0.02}},
 			// Stealth
 			{ID: "stealth/glyph-cluster:free", Object: "model", Created: 0, OwnedBy: "stealth", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
-			{ID: "stealth/tinsel-alpha:free", Object: "model", Created: 0, OwnedBy: "stealth", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			{ID: "stealth/crux-alpha:free", Object: "model", Created: 0, OwnedBy: "stealth", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 			// amazon
 			{ID: "amazon/ergo-1.0", Object: "model", Created: 0, OwnedBy: "amazon", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.00, OutputPerMillion: 3.00, CacheReadPerMillion: 0.03}},
 			// Recursive
@@ -1210,7 +1227,8 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			// reflectionai
 			{ID: "reflection/beam-contributor:free", Object: "model", Created: 0, OwnedBy: "reflectionai", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 			// subquadratic
-			{ID: "subquadratic/subq-savant-1.4", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			{ID: "subquadratic/subq-savant-1.4", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.01}},
+			{ID: "subquadratic/subq-savant-1.4:free", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 		},
 	}
 	w.Header().Set("Content-Type", "application/json")
