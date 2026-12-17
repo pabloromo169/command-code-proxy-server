@@ -1205,10 +1205,7 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "mistral/mistral-large-4", Object: "model", Created: 0, OwnedBy: "mistralai", ContextLength: 524288, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.36, OutputPerMillion: 4.18, CacheReadPerMillion: 0.14}},
 			// Meta
 			{ID: "meta/muse-spark-open", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.25, OutputPerMillion: 4.25, CacheReadPerMillion: 0.15}},
-			{ID: "meta/muse-spark-1.3-contributor", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.20, CacheReadPerMillion: 0.002}},
-			{ID: "meta/muse-spark-1.2-contributor", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.20, CacheReadPerMillion: 0.002}},
 			{ID: "meta/muse-ember", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.004}},
-			{ID: "meta/muse-ember-1.1:free", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 			{ID: "meta/muse-ember-1.1", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.07, OutputPerMillion: 0.35, CacheReadPerMillion: 0.002}},
 			// Thinking Machines
 			{ID: "thinkingmachines/inkling", Object: "model", Created: 0, OwnedBy: "thinkingmachines", ContextLength: 256000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.00, OutputPerMillion: 4.05, CacheReadPerMillion: 0.17}},
