@@ -1203,6 +1203,8 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "inclusionai/ling-3.1-flash-1019", Object: "model", Created: 0, OwnedBy: "inclusionai", ContextLength: 1000000, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.30, OutputPerMillion: 0.90, CacheReadPerMillion: 0.06}},
 			// Mistral AI
 			{ID: "mistral/mistral-large-4", Object: "model", Created: 0, OwnedBy: "mistralai", ContextLength: 524288, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.36, OutputPerMillion: 4.18, CacheReadPerMillion: 0.14}},
+			{ID: "mistral/mistral-5-flash", Object: "model", Created: 0, OwnedBy: "mistralai", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.21, OutputPerMillion: 0.60, CacheReadPerMillion: 0.025}},
+			{ID: "mistral/mistral-5-nano", Object: "model", Created: 0, OwnedBy: "mistralai", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.105, OutputPerMillion: 0.30, CacheReadPerMillion: 0.0125}},
 			// Meta
 			{ID: "meta/muse-spark-open", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 1.25, OutputPerMillion: 4.25, CacheReadPerMillion: 0.15}},
 			{ID: "meta/muse-ember", Object: "model", Created: 0, OwnedBy: "meta", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.004}},
@@ -1225,7 +1227,7 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "reflection/beam-contributor:free", Object: "model", Created: 0, OwnedBy: "reflectionai", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 			// subquadratic
 			{ID: "subquadratic/subq-savant-1.4", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.01}},
-			{ID: "subquadratic/subq-savant-1.4:free", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			{ID: "subquadratic/subq-savant-1.5", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.01}},
 		},
 	}
 	w.Header().Set("Content-Type", "application/json")
