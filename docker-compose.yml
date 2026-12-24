@@ -12,6 +12,7 @@ services:
       - COMMANDCODE_API_KEY_MODE=${COMMANDCODE_API_KEY_MODE:-required}
       - COMMANDCODE_LOG_REQUESTS=${COMMANDCODE_LOG_REQUESTS:-true}
       - COMMANDCODE_LOG_BODIES=${COMMANDCODE_LOG_BODIES:-false}
+      - COMMANDCODE_TZ=${COMMANDCODE_TZ:-}
       - COMMANDCODE_USAGE_LOG=/data/usage.jsonl
     volumes:
       - ./data:/data

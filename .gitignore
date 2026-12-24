@@ -20,3 +20,6 @@ Thumbs.db
 
 # Runtime data (usage log and generated template)
 data/
+
+# Local deployment helpers (not part of the upstream repo)
+scripts/

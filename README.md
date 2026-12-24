@@ -48,6 +48,7 @@ go run main.go [options]
 | `-log-requests` | `true` | Log one summary line per request |
 | `-log-verbose` | `false` | Add masked detailed request records |
 | `-log-bodies` | `false` | Include masked bodies in verbose records |
+| `-tz` | host zone | IANA zone for log timestamps, e.g. `Europe/Madrid` (env: `COMMANDCODE_TZ`) |
 | `-version` | `false` | Print version and exit |
 
 Examples:
@@ -67,6 +68,10 @@ go run main.go -api-key your-commandcode-api-key
 
 # Print version
 go run main.go -version
+
+# Log timestamps in a specific timezone
+go run main.go -tz Europe/Madrid
+COMMANDCODE_TZ=America/New_York go run main.go
 ```
 
 ## Build
@@ -132,7 +137,7 @@ docker compose up -d
 ## Request logging
 
 Every request writes **one summary line** to stderr (collected by `docker logs`
-or `journalctl`). Timestamps use Europe/Madrid local time with an explicit
+or `journalctl`). Timestamps use the configured timezone (`-tz` / `COMMANDCODE_TZ`, default: host zone) with an explicit
 offset; colors are enabled only when stderr is a terminal. Errors keep the same
 single-line format with level `ERROR`.
 
@@ -165,6 +170,7 @@ upstream error bodies are redacted, and bodies are included only with
 | `-log-requests` | `COMMANDCODE_LOG_REQUESTS` | `true` | Master switch: one summary line per request; `false` disables summaries and verbose details |
 | `-log-verbose` | `COMMANDCODE_LOG_VERBOSE` | `false` | Add masked detailed records (`[REQUEST]`, `[AUTH]`, `[UPSTREAM]`) |
 | `-log-bodies` | `COMMANDCODE_LOG_BODIES` | `false` | Include masked bodies in verbose records |
+| `-tz` | `COMMANDCODE_TZ` | host zone | IANA zone for timestamps, e.g. `Europe/Madrid`, `America/New_York`, `UTC`, `Local`, or a fixed offset like `+02:00` |
 
 `data/usage.jsonl` is written independently of these flags and is unchanged.
 

@@ -23,6 +23,7 @@ func main() {
 	logRequests := flag.Bool("log-requests", true, "Log one summary line per request with keys masked")
 	logVerbose := flag.Bool("log-verbose", false, "Also log detailed request records (headers, query, credential sources, upstream calls) with keys masked")
 	logBodies := flag.Bool("log-bodies", false, "Include masked bodies in verbose logs")
+	timezone := flag.String("tz", "", "IANA timezone for log timestamps, e.g. Europe/Madrid or America/New_York (default: host local zone)")
 	usageLog := flag.String("usage-log", "", "Path to append JSONL usage records for chat requests (optional)")
 	showVersion := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
@@ -43,6 +44,9 @@ func main() {
 		*logVerbose = v != "0" && strings.ToLower(v) != "false"
 	}
 
+	if v := os.Getenv("COMMANDCODE_TZ"); v != "" && *timezone == "" {
+		*timezone = v
+	}
 	if v := os.Getenv("COMMANDCODE_USAGE_LOG"); v != "" && *usageLog == "" {
 		*usageLog = v
 	}
@@ -57,6 +61,7 @@ func main() {
 	p.LogRequests = *logRequests
 	p.Verbose = *logVerbose
 	p.LogBodies = *logBodies
+	proxy.SetLogTimezone(*timezone)
 	p.Debug = debugLogging
 	if *usageLog != "" {
 		ul, err := proxy.NewUsageLogger(*usageLog)

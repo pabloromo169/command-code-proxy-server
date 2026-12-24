@@ -3,9 +3,8 @@ name: release
 # Builds the three standalone binaries and publishes a GitHub release.
 # Triggered by pushing a version tag (v1.0.9, v2.0.0, ...) or manually.
 #
-# Note: this does NOT deploy to the your device phone. That device lives on a private
-# LAN (your-device.example.com) and is only reachable from your-host over SSH. The deploy
-# to the phone stays local (see scripts/README.md and sync_go_models.py).
+# Note: this only publishes the release assets. Deployment to your own
+# server/device is a separate, local step and is intentionally not done here.
 
 on:
   push:

@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
-	_ "time/tzdata" // embed zoneinfo so Europe/Madrid works in the Alpine image
+	_ "time/tzdata" // embed zoneinfo so named zones work in the Alpine image
 
 	"github.com/google/uuid"
 )
@@ -37,12 +38,38 @@ func SummaryFromContext(ctx context.Context) *SummaryInfo {
 	return info
 }
 
-func init() {
-	loc, err := time.LoadLocation("Europe/Madrid")
-	if err != nil {
-		loc = time.UTC
+var logTimezoneValue atomic.Value
+
+func SetLogTimezone(name string) { logTimezoneValue.Store(resolveTimezone(name)) }
+
+func resolveTimezone(name string) *time.Location {
+	n := strings.TrimSpace(name)
+	if n == "" || strings.EqualFold(n, "Local") {
+		return time.Local
 	}
-	time.Local = loc
+	if loc, err := time.LoadLocation(n); err == nil {
+		return loc
+	}
+	if strings.HasPrefix(n, "+") || strings.HasPrefix(n, "-") {
+		sign := 1
+		if n[0] == '-' {
+			sign = -1
+		}
+		var h, m int
+		if _, err := fmt.Sscanf(n[1:], "%d:%d", &h, &m); err == nil && h >= 0 && h < 24 && m >= 0 && m < 60 {
+			return time.FixedZone(n, sign*(h*3600+m*60))
+		}
+	}
+	return time.Local
+}
+
+func logLocation() *time.Location {
+	if v := logTimezoneValue.Load(); v != nil {
+		if loc, ok := v.(*time.Location); ok && loc != nil {
+			return loc
+		}
+	}
+	return time.Local
 }
 
 const (
@@ -78,11 +105,7 @@ type Summary struct {
 
 // LogSummary writes exactly one readable line per request to stderr.
 func LogSummary(s Summary) {
-	loc, err := time.LoadLocation("Europe/Madrid")
-	if err != nil {
-		loc = time.UTC
-	}
-	ts := time.Now().In(loc).Format("2006-01-02T15:04:05Z07:00")
+	ts := time.Now().In(logLocation()).Format("2006-01-02T15:04:05Z07:00")
 
 	level, levelColor := "INFO", ansiGreen
 	if s.Status >= 500 {
