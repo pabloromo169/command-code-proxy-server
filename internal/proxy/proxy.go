@@ -914,12 +914,11 @@ func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, 
 				})
 			}
 		case "finish":
-			if event.TotalUsage != nil {
-				inputTokens = event.TotalUsage.InputTokens
-				outputTokens = event.TotalUsage.OutputTokens
-				cacheReadTokens = event.TotalUsage.CachedInputTokens
-				if cacheReadTokens == 0 && event.TotalUsage.InputTokenDetails != nil {
-					cacheReadTokens = event.TotalUsage.InputTokenDetails.CacheReadTokens
+			if u := toOpenAIUsage(event.TotalUsage); u != nil {
+				inputTokens = u.PromptTokens
+				outputTokens = u.CompletionTokens
+				if u.PromptTokensDetails != nil {
+					cacheReadTokens = u.PromptTokensDetails.CachedTokens
 				}
 			}
 		case "error":
