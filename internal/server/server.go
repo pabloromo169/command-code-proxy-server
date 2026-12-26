@@ -71,7 +71,6 @@ func (s *Server) GetHost() string {
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
-	bytes  int
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
@@ -84,7 +83,6 @@ func (s *statusRecorder) Write(data []byte) (int, error) {
 		s.status = http.StatusOK
 	}
 	n, err := s.ResponseWriter.Write(data)
-	s.bytes += n
 	return n, err
 }
 

@@ -9,7 +9,7 @@ Servidor HTTP: registra las rutas del proxy tras el middleware `logger` (una lí
 | `Server{Port, Host string; Proxy *proxy.Proxy; Handler http.Handler}` | Configuración + mux listo para servir/testear | `server.go:17-22` |
 | `*proxy.Proxy` | Handlers reales (`HandleChatCompletions`, `HandleModels`, …) | `server.go:27-36` |
 | `proxy.SummaryInfo` vía contexto | Puente `logger` → handlers (ID/modelo/clave enmascarada) | `server.go:116-117` |
-| `statusRecorder` | Captura status (200 implícito) y bytes (ver A1) | `server.go:71-95` |
+| `statusRecorder` | Captura status (200 implícito si solo se escribe body) | `server.go:71-94` |
 
 ## Comportamiento
 
@@ -45,6 +45,6 @@ Servidor HTTP: registra las rutas del proxy tras el middleware `logger` (una lí
 
 | # | Ambigüedad | Fuente | Impacto |
 |---|---|---|---|
-| A1 | `statusRecorder.bytes` se acumula pero nunca se lee (el log resumen no incluye bytes; `proxy` loguea verbose aparte). Campo muerto o telemetría eliminada a medias. | `server.go:73,87` | Ruido/falsa sensación de observabilidad; borrarlo no cambiaría comportamiento observable hoy. |
+| A1 | **Resuelto**: `statusRecorder.bytes` (se acumulaba y nunca se leía) eliminado junto con su acumulación en `Write`. | `server.go:71-86` | — |
 | A2 | `/chat/completions` (alias sin `/v1`) existe pero `AGENTS.md` solo lista `/v1/...`. | `server.go:28` | Superficie no documentada; clientes antiguos podrían depender de ella. |
 | A3 | `Start()` con `log.Fatalf` dentro de librería: imposible de testear/encadenar sin matar el proceso. | `server.go:140` | Acopla arranque a terminación abrupta; mover el `Fatalf` a `main` cambiaría quién decide. |
