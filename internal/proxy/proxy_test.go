@@ -1,0 +1,472 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dev2k6/command-code-proxy-server/internal/api"
+)
+
+// --- credenciales y modos ---
+
+func TestNormalizeAPIKeyMode(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"", APIKeyModeRequired},
+		{"required", APIKeyModeRequired},
+		{"REQUIRED", APIKeyModeRequired},
+		{"auto", APIKeyModeAuto},
+		{"server", APIKeyModeServer},
+		{"client", APIKeyModeClient},
+		{"bogus", APIKeyModeRequired},
+	}
+	for _, tc := range cases {
+		if got := NormalizeAPIKeyMode(tc.in); got != tc.want {
+			t.Errorf("NormalizeAPIKeyMode(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestResolveAPIKey(t *testing.T) {
+	cases := []struct {
+		name        string
+		client, srv string
+		mode        string
+		wantKey     string
+		wantSource  string
+	}{
+		{"required ignora servidor", "user_client", "user_server", APIKeyModeRequired, "user_client", "client"},
+		{"required sin cliente", "", "user_server", APIKeyModeRequired, "", "client"},
+		{"server usa servidor", "user_client", "user_server", APIKeyModeServer, "user_server", "server"},
+		{"server sin servidor cae a cliente", "user_client", "", APIKeyModeServer, "user_client", "client"},
+		{"client usa cliente", "user_client", "user_server", APIKeyModeClient, "user_client", "client"},
+		{"client sin cliente cae a servidor", "", "user_server", APIKeyModeClient, "user_server", "server"},
+		{"auto cliente user_", "user_client", "user_server", APIKeyModeAuto, "user_client", "client"},
+		{"auto cliente no-user cae a servidor", "sk-client", "user_server", APIKeyModeAuto, "user_server", "server"},
+		{"auto sin cliente usa servidor", "", "user_server", APIKeyModeAuto, "user_server", "server"},
+		{"auto solo cliente no-user", "sk-client", "", APIKeyModeAuto, "sk-client", "client"},
+		{"modo invalido = auto", "user_client", "user_server", "bogus", "user_client", "client"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			key, source := resolveAPIKey(tc.client, tc.srv, tc.mode)
+			if key != tc.wantKey || source != tc.wantSource {
+				t.Fatalf("resolveAPIKey(%q,%q,%q) = (%q,%q), want (%q,%q)", tc.client, tc.srv, tc.mode, key, source, tc.wantKey, tc.wantSource)
+			}
+		})
+	}
+}
+
+func TestSanitizeAndMaskSecrets(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{" user_abc123 ", "user_abc123"},
+		{"\"user_xyz\"", "user_xyz"},
+		{"Bearer user_tok", "user_tok"},
+		{"Bearer  Bearer user_tok ", "user_tok"},
+		{"user_\u200bab", "user_ab"},
+	}
+	for _, tc := range cases {
+		if got := sanitizeAPIKey(tc.in); got != tc.want {
+			t.Errorf("sanitizeAPIKey(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := MaskSecret(""); got != "empty" {
+		t.Errorf("MaskSecret vacio = %q, want empty", got)
+	}
+	m := MaskSecret("user_supersecretvalue")
+	if strings.Contains(m, "supersecretvalue") || !strings.Contains(m, "fp=") || !strings.Contains(m, "len=") {
+		t.Errorf("MaskSecret filtra o le falta fp/len: %q", m)
+	}
+	if FingerprintSecret("user_a") == FingerprintSecret("user_b") {
+		t.Error("fingerprints distintos deben diferir")
+	}
+	red := RedactSecrets("clave user_supersecretvalue fin")
+	if strings.Contains(red, "supersecretvalue") {
+		t.Errorf("RedactSecrets no redacto: %q", red)
+	}
+}
+
+func TestRequestAPIKeySources(t *testing.T) {
+	// Header gana sobre body.
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"api_key":"user_body"}`))
+	req.Header.Set("Authorization", "Bearer user_header")
+	body, _ := io.ReadAll(req.Body)
+	if got := requestAPIKey(req, body); got != "user_header" {
+		t.Fatalf("header debe ganar: got %q", got)
+	}
+	// Query como única fuente.
+	req2 := httptest.NewRequest(http.MethodGet, "/v1/models?api_key=user_query", nil)
+	if got := requestAPIKey(req2, nil); got != "user_query" {
+		t.Fatalf("query: got %q", got)
+	}
+	// Sin fuentes -> vacio.
+	req3 := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	if got := requestAPIKey(req3, nil); got != "" {
+		t.Fatalf("sin fuentes debe ser vacio: got %q", got)
+	}
+}
+
+// --- conversión y mapeo ---
+
+func TestBuildRequestDefaultsAndClamp(t *testing.T) {
+	p := NewProxy("")
+	big := 999999
+	body, err := p.BuildRequest(api.OpenAIChatRequest{
+		Model: "deepseek-v4-pro", MaxTokens: &big,
+		Messages: []api.OpenAIMessage{{Role: "system", Content: "S1"}, {Role: "user", Content: "hi"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.Params.Model != "deepseek/deepseek-v4-pro" {
+		t.Errorf("modelo mapeado: got %q", body.Params.Model)
+	}
+	if body.Params.MaxTokens != MaxOutputTokens {
+		t.Errorf("clamp: got %d, want %d", body.Params.MaxTokens, MaxOutputTokens)
+	}
+	if !body.Params.Stream {
+		t.Error("stream upstream debe ser true siempre")
+	}
+	if body.Params.System != "S1" || len(body.Params.Messages) != 1 {
+		t.Errorf("system extraido: system=%q msgs=%+v", body.Params.System, body.Params.Messages)
+	}
+	if body.Params.Temperature != 0.3 {
+		t.Errorf("temperature default: got %v", body.Params.Temperature)
+	}
+	// max_completion_tokens gana a max_tokens.
+	mt, mct := 10, 20
+	body2, _ := p.BuildRequest(api.OpenAIChatRequest{Model: "m", MaxTokens: &mt, MaxCompletionTokens: &mct, Messages: []api.OpenAIMessage{{Role: "user", Content: "x"}}})
+	if body2.Params.MaxTokens != 20 {
+		t.Errorf("max_completion debe ganar: got %d", body2.Params.MaxTokens)
+	}
+}
+
+func TestConvertMessagesAndTools(t *testing.T) {
+	msgs := ConvertMessages([]api.OpenAIMessage{
+		{Role: "assistant", ToolCalls: []api.ToolCall{{ID: "c1", Type: "function", Function: api.FunctionCall{Name: "ping", Arguments: `{"x":1}`}}}},
+		{Role: "tool", ToolCallID: "c1", Content: "ok"},
+		{Role: "tool", ToolCallID: "zzz", Content: "Error: boom"},
+	})
+	if len(msgs) != 3 {
+		t.Fatalf("msgs=%d, want 3", len(msgs))
+	}
+	if msgs[0].Content[0].Type != "tool-call" {
+		t.Fatalf("primera parte debe ser tool-call: %+v", msgs[0].Content)
+	}
+	if msgs[1].Content[0].Output == nil || msgs[1].Content[0].Output.Type != "text" {
+		t.Fatalf("tool ok debe ser text: %+v", msgs[1].Content[0].Output)
+	}
+	if msgs[2].Content[0].Output == nil || msgs[2].Content[0].Output.Type != "error-text" {
+		t.Fatalf("Error: debe ser error-text: %+v", msgs[2].Content[0].Output)
+	}
+	if msgs[2].Content[0].ToolName == nil || *msgs[2].Content[0].ToolName != "unknown" {
+		t.Fatalf("tool sin nombre conocido debe ser unknown: %+v", msgs[2].Content[0].ToolName)
+	}
+	tools := ConvertTools([]any{
+		map[string]any{"type": "function", "function": map[string]any{"name": "ping", "description": "d", "parameters": map[string]any{"type": "object"}}},
+		map[string]any{"type": "function", "function": map[string]any{"name": "bare"}},
+	})
+	if len(tools) != 2 {
+		t.Fatalf("tools=%v", tools)
+	}
+	first := tools[0].(map[string]any)
+	if first["name"] != "ping" || first["description"] != "d" {
+		t.Fatalf("tool no convertida: %v", first)
+	}
+	second := tools[1].(map[string]any)
+	schema, _ := second["input_schema"].(map[string]any)
+	if schema["type"] != "object" {
+		t.Fatalf("schema por defecto ausente: %v", second)
+	}
+	if got := ConvertTools(nil); len(got) != 0 {
+		t.Errorf("sin tools debe ser vacio no nil: %v", got)
+	}
+}
+
+func TestMapModel(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"deepseek-v4-pro", "deepseek/deepseek-v4-pro"},
+		{"DeepSeek V4.1 Flash", "deepseek/deepseek-v4.1-flash"},
+		{"deepseek-v41-flash", "deepseek/deepseek-v4.1-flash"},
+		{"glm", "zai-org/GLM-5"},
+		{"modelo-inexistente", "modelo-inexistente"},
+		{"deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash"},
+	}
+	for _, tc := range cases {
+		if got := MapModel(tc.in); got != tc.want {
+			t.Errorf("MapModel(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestNormalizeFinishReason(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"tool_calls", "tool_calls"}, {"tool-calls", "tool_calls"},
+		{"length", "length"}, {"max_tokens", "length"},
+		{"content_filter", "content_filter"}, {"otra", "stop"}, {"", "stop"},
+	}
+	for _, tc := range cases {
+		if got := normalizeFinishReason(tc.in); got != tc.want {
+			t.Errorf("normalizeFinishReason(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestResolveTimezone(t *testing.T) {
+	if resolveTimezone("Europe/Madrid") == nil || resolveTimezone("Europe/Madrid").String() != "Europe/Madrid" {
+		t.Error("Europe/Madrid debe resolver a esa zona")
+	}
+	if resolveTimezone("+02:00").String() != "+02:00" {
+		t.Errorf("offset fijo: got %q", resolveTimezone("+02:00"))
+	}
+	if resolveTimezone("bogus-zone") != resolveTimezone("") {
+		t.Error("zona desconocida debe caer a Local igual que vacio")
+	}
+}
+
+// --- handlers con upstream falso (httptest) ---
+
+func fakeUpstream(t *testing.T, status int, ndjson string, capture *http.Request) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if capture != nil {
+			*capture = *r
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(ndjson))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+const okNDJSON = "{\"type\":\"text-delta\",\"text\":\"OK\"}\n" +
+	"{\"type\":\"finish\",\"finishReason\":\"stop\",\"totalUsage\":{\"inputTokens\":10,\"outputTokens\":2,\"cachedInputTokens\":0,\"inputTokenDetails\":{\"cacheReadTokens\":7}}}\n"
+
+const okNDJSONBothCache = "{\"type\":\"text-delta\",\"text\":\"OK\"}\n" +
+	"{\"type\":\"finish\",\"finishReason\":\"stop\",\"totalUsage\":{\"inputTokens\":10,\"outputTokens\":2,\"cachedInputTokens\":5,\"inputTokenDetails\":{\"cacheReadTokens\":7}}}\n"
+
+func TestHandleChatStreamAndNonStream(t *testing.T) {
+	var upReq http.Request
+	srv := fakeUpstream(t, 200, okNDJSON, &upReq)
+	p := NewProxy("")
+	p.BaseURL = srv.URL
+	p.APIKeyMode = APIKeyModeRequired
+
+	mkReq := func(stream bool) *http.Request {
+		payload := map[string]any{"model": "deepseek-v4.1-flash", "messages": []any{map[string]any{"role": "user", "content": "hi"}}, "stream": stream}
+		b, _ := json.Marshal(payload)
+		r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(b))
+		r.Header.Set("Authorization", "Bearer user_testkey123")
+		return r
+	}
+	// Stream
+	rec := httptest.NewRecorder()
+	p.HandleChatCompletions(rec, mkReq(true))
+	if rec.Code != 200 {
+		t.Fatalf("stream: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "OK") || !strings.Contains(body, "[DONE]") || !strings.Contains(body, "\"cached_tokens\":7") {
+		t.Fatalf("stream body inesperado: %s", body)
+	}
+	if upReq.Header.Get("User-Agent") != "cli" {
+		t.Errorf("upstream UA = %q, want cli", upReq.Header.Get("User-Agent"))
+	}
+	if upReq.Header.Get("Authorization") != "Bearer user_testkey123" {
+		t.Errorf("upstream auth no propagada: %q", upReq.Header.Get("Authorization"))
+	}
+	// Non-stream
+	rec = httptest.NewRecorder()
+	p.HandleChatCompletions(rec, mkReq(false))
+	if rec.Code != 200 {
+		t.Fatalf("non-stream: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp api.OpenAIChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Choices) != 1 || resp.Choices[0].Message == nil || resp.Choices[0].Message.Content != "OK" {
+		t.Fatalf("non-stream respuesta inesperada: %+v", resp)
+	}
+	if resp.Usage == nil || resp.Usage.PromptTokens != 10 || resp.Usage.PromptTokensDetails == nil || resp.Usage.PromptTokensDetails.CachedTokens != 7 {
+		t.Fatalf("usage/caché mal convertidos: %+v", resp.Usage)
+	}
+	// Ambos campos de caché presentes: gana CachedInputTokens (5), nunca se suman (12).
+	srv2 := fakeUpstream(t, 200, okNDJSONBothCache, nil)
+	p.BaseURL = srv2.URL
+	rec2 := httptest.NewRecorder()
+	p.HandleChatCompletions(rec2, mkReq(false))
+	var resp2 api.OpenAIChatResponse
+	if err := json.Unmarshal(rec2.Body.Bytes(), &resp2); err != nil {
+		t.Fatal(err)
+	}
+	if resp2.Usage == nil || resp2.Usage.PromptTokensDetails == nil || resp2.Usage.PromptTokensDetails.CachedTokens != 5 {
+		t.Fatalf("CachedInputTokens!=0 debe ganar sobre detalle: %+v", resp2.Usage)
+	}
+}
+
+func TestHandleChatAuthRejections(t *testing.T) {
+	p := NewProxy("")
+	p.APIKeyMode = APIKeyModeRequired
+	valid := `{"model":"m","messages":[{"role":"user","content":"hi"}]}`
+	cases := []struct {
+		name   string
+		body   string
+		hdr    string
+		method string
+		want   int
+	}{
+		{"sin clave", valid, "", http.MethodPost, 401},
+		{"placeholder", valid, "Bearer " + PlaceholderAPIKey, http.MethodPost, 401},
+		{"formato invalido required", valid, "Bearer sk-fake", http.MethodPost, 401},
+		{"json roto", `{oops`, "Bearer user_ok123456", http.MethodPost, 400},
+		{"sin mensajes", `{"model":"m","messages":[]}`, "Bearer user_ok123456", http.MethodPost, 400},
+		{"metodo GET", valid, "Bearer user_ok123456", http.MethodGet, 405},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, "/v1/chat/completions", strings.NewReader(tc.body))
+			if tc.hdr != "" {
+				r.Header.Set("Authorization", tc.hdr)
+			}
+			rec := httptest.NewRecorder()
+			p.HandleChatCompletions(rec, r)
+			if rec.Code != tc.want {
+				t.Fatalf("got %d, want %d; body=%s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestUpstreamErrorMapping(t *testing.T) {
+	srv := fakeUpstream(t, 403, `{"error":{"message":"insufficient credits user_supersecretvalue"}}`, nil)
+	p := NewProxy("")
+	p.BaseURL = srv.URL
+	p.APIKeyMode = APIKeyModeRequired
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"deepseek-v4.1-flash","messages":[{"role":"user","content":"hi"}]}`))
+	r.Header.Set("Authorization", "Bearer user_testkey123")
+	rec := httptest.NewRecorder()
+	p.HandleChatCompletions(rec, r)
+	if rec.Code != 403 {
+		t.Fatalf("upstream 403 debe propagar 403: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "supersecretvalue") {
+		t.Fatalf("cuerpo upstream sin redactar: %s", rec.Body.String())
+	}
+}
+
+func TestHandleKeyCheckWithFakeUpstream(t *testing.T) {
+	// 400 del upstream = clave aceptada (modelo de sonda inexistente).
+	srv := fakeUpstream(t, 400, `{"error":"unsupported_model"}`, nil)
+	p := NewProxy("")
+	p.BaseURL = srv.URL
+	p.APIKeyMode = APIKeyModeRequired
+	r := httptest.NewRequest(http.MethodGet, "/v1/auth/check", nil)
+	r.Header.Set("Authorization", "Bearer user_testkey123")
+	rec := httptest.NewRecorder()
+	p.HandleKeyCheck(rec, r)
+	if rec.Code != 200 {
+		t.Fatalf("got %d", rec.Code)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["valid"] != true || out["source"] != "client" {
+		t.Fatalf("check inesperado: %v", out)
+	}
+	if strings.Contains(rec.Body.String(), "user_testkey123") {
+		t.Fatalf("check filtra la clave: %s", rec.Body.String())
+	}
+}
+
+func TestCheckAPIKeyAgainstFakeUpstream(t *testing.T) {
+	bad := fakeUpstream(t, 401, `{}`, nil)
+	p := NewProxy("")
+	p.BaseURL = bad.URL
+	if err := p.CheckAPIKey(context.Background(), "user_whatever"); err == nil {
+		t.Fatal("401 upstream debe ser error")
+	}
+	okSrv := fakeUpstream(t, 400, `{}`, nil)
+	p.BaseURL = okSrv.URL
+	if err := p.CheckAPIKey(context.Background(), "user_whatever"); err != nil {
+		t.Fatalf("400 (modelo sonda) debe aceptarse: %v", err)
+	}
+}
+
+func TestResponsesConversion(t *testing.T) {
+	srv := fakeUpstream(t, 200, okNDJSON, nil)
+	p := NewProxy("")
+	p.BaseURL = srv.URL
+	p.APIKeyMode = APIKeyModeRequired
+	r := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"deepseek-v4.1-flash","instructions":"Be brief.","input":"hi","stream":false}`))
+	r.Header.Set("Authorization", "Bearer user_testkey123")
+	rec := httptest.NewRecorder()
+	p.HandleResponses(rec, r)
+	if rec.Code != 200 {
+		t.Fatalf("got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp api.OpenAIChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Choices[0].Message.Content != "OK" {
+		t.Fatalf("respuesta inesperada: %+v", resp.Choices)
+	}
+}
+
+func TestTemplateHandler(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "tpl.jsonc")
+	if err := os.WriteFile(f, []byte(`{"settings":{"apiKey":"user_real-secret-123"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COMMANDCODE_OPENCODE_TEMPLATE", f)
+	p := NewProxy("")
+	rec := httptest.NewRecorder()
+	p.HandleOpenCodeTemplate(rec, httptest.NewRequest(http.MethodGet, "/opencode-template.jsonc", nil))
+	if rec.Code != 200 {
+		t.Fatalf("got %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "real-secret") || !strings.Contains(rec.Body.String(), PlaceholderAPIKey) {
+		t.Fatalf("template debe forzar placeholder: %s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	p.HandleOpenCodeTemplate(rec, httptest.NewRequest(http.MethodPost, "/opencode-template.jsonc", nil))
+	if rec.Code != 405 {
+		t.Fatalf("POST debe ser 405: got %d", rec.Code)
+	}
+}
+
+func TestUsageLogger(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "usage.jsonl")
+	lg, err := NewUsageLogger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lg.Write(UsageRecord{RequestID: "r1", Model: "m", Status: 200})
+	var nilLogger *UsageLogger
+	nilLogger.Write(UsageRecord{}) // no debe panicar
+	if err := lg.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec UsageRecord
+	if err := json.Unmarshal(bytes.TrimSpace(data), &rec); err != nil {
+		t.Fatalf("jsonl invalida: %v (%s)", err, data)
+	}
+	if rec.RequestID != "r1" || rec.Timestamp == "" {
+		t.Fatalf("record inesperado: %+v", rec)
+	}
+}

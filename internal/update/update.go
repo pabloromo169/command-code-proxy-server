@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-const tagsURL = "https://api.github.com/repos/dev2k6/command-code-proxy-server/tags"
+// tagsURL is a variable so tests can point at a local httptest server.
+var tagsURL = "https://api.github.com/repos/dev2k6/command-code-proxy-server/tags"
 
 type tagResponse struct {
 	Name string `json:"name"`
