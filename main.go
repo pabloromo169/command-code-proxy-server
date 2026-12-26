@@ -73,16 +73,6 @@ func main() {
 		defer ul.Close()
 	}
 
-	if *usageLog != "" {
-		ul, err := proxy.NewUsageLogger(*usageLog)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "failed to open usage log: %v\n", err)
-			os.Exit(1)
-		}
-		defer ul.Close()
-		p.Usage = ul
-	}
-
 	srv := server.NewServer(p)
 	srv.SetPort(*port)
 	srv.SetHost(*host)

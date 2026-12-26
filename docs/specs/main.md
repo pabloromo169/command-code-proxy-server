@@ -23,8 +23,8 @@ Punto de entrada: flags + env → `proxy.Proxy` + `server.Server`, banner de arr
 | Modo por defecto | Sin `-api-key-mode` ni env | `required` (default del flag) normalizado | `main.go:22,60` |
 | Clave en banner | Modo `required` sin/con clave; otros modos sin/con clave | Texto por modo; con clave solo prefijo de 5 chars + `…`, nunca completa | `main.go:137-152` |
 | Descripción de logs | Combinaciones `LogRequests/Verbose/LogBodies` | `off` / una línea / +verbose / +bodies enmascarados | `main.go:154-165` |
-| Usage log vacío | Sin `-usage-log` ni env | Sin logger (`Usage=nil`); chat no escribe JSONL | `main.go:66,76` |
-| Error abriendo usage log | Path inválido | Mensaje a stderr y `os.Exit(1)` ( camino duplicado, ver A1) | `main.go:68-71,78-81` |
+| Usage log vacío | Sin `-usage-log` ni env | Sin logger (`Usage=nil`); chat no escribe JSONL | `main.go:66` |
+| Error abriendo usage log | Path inválido | Mensaje a stderr con path y `os.Exit(1)` | `main.go:68-71` |
 | Banner completo | Arranque normal | Versión/repo/host/puerto/clave/logs/usage/base URL/endpoints + URL final | `main.go:103-135` |
 | Debug | Siempre | `p.Debug=false` fijo (`debugLogging=false`) | `main.go:16,65` |
 
@@ -45,6 +45,6 @@ Punto de entrada: flags + env → `proxy.Proxy` + `server.Server`, banner de arr
 
 | # | Ambigüedad | Fuente | Impacto |
 |---|---|---|---|
-| A1 | Bloque de usage log **duplicado literal**: abre el mismo path dos veces, `p.Usage` se asigna dos veces y hay dos `defer ul.Close()` (cierre doble del segundo handle; el primero queda abierto hasta salir). | `main.go:66-74` vs `76-84` | Fuga de un descriptor y comportamiento observable confuso. Borrar la copia mantendría un único logger/cierre (equivalente salvo por el handle extra). Requiere tu OK por ser corrección, no solo limpieza. |
+| A1 | **Resuelto**: bloque de usage log duplicado eliminado; queda un solo `NewUsageLogger`/`defer Close` con el mensaje del primer bloque (con path). | `main.go:66-74` | — |
 | A2 | `repositoryURL` y el checker de versión apuntan al upstream `dev2k6/...`, no al fork. | `main.go:15`; ver spec `update` A1 | El banner enlaza al repo original; coherente con A1 de `update`. |
 | A3 | Booleanos de env sobreescriben flags a diferencia del resto de opciones. | `main.go:37-45` vs `31-36,47-52` | `COMMANDCODE_LOG_VERBOSE=false` gana aunque pases `-log-verbose`. Intencionado o descuido: decidir. |
