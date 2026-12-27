@@ -47,4 +47,4 @@ Servidor HTTP: registra las rutas del proxy tras el middleware `logger` (una lí
 |---|---|---|---|
 | A1 | **Resuelto**: `statusRecorder.bytes` (se acumulaba y nunca se leía) eliminado junto con su acumulación en `Write`. | `server.go:71-86` | — |
 | A2 | **Aceptado/intencionado (D8)**: el alias `/chat/completions` se mantiene; listado en `AGENTS.md`. | `server.go:28` | — |
-| A3 | `Start()` con `log.Fatalf` dentro de librería: imposible de testear/encadenar sin matar el proceso. | `server.go:140` | Acopla arranque a terminación abrupta; mover el `Fatalf` a `main` cambiaría quién decide. |
+| A3 | **Resuelto**: `Start()` devuelve `error` (`return http.ListenAndServe(...)`); el único caller (`main`) hace `log.Fatalf("Server failed: %v", err)`. | `server.go:133-136`; `main.go:83-85` | — |

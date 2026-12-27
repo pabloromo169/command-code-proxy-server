@@ -1,7 +1,6 @@
 package server
 
 import (
-	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -131,10 +130,8 @@ func logger(p *proxy.Proxy, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// Start starts the HTTP server
-func (s *Server) Start() {
+// Start starts the HTTP server and returns any listen/serve error.
+func (s *Server) Start() error {
 	addr := s.Host + ":" + s.Port
-	if err := http.ListenAndServe(addr, s.Handler); err != nil {
-		log.Fatalf("Server failed: %v", err)
-	}
+	return http.ListenAndServe(addr, s.Handler)
 }

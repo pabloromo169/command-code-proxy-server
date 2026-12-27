@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 
@@ -79,7 +80,9 @@ func main() {
 
 	printStartupInfo(srv, *usageLog)
 
-	srv.Start()
+	if err := srv.Start(); err != nil {
+		log.Fatalf("Server failed: %v", err)
+	}
 }
 
 func versionText() string {
