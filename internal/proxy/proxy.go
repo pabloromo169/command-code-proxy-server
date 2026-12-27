@@ -598,21 +598,24 @@ func (p *Proxy) StreamResponse(w http.ResponseWriter, r *http.Request, ccResp *h
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 
-	scanner := bufio.NewScanner(ccResp.Body)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	reader := bufio.NewReader(ccResp.Body)
 	sentRole := false
 	toolCallIndex := 0
 	toolCallIndexes := map[string]int{}
 	var finalUsage *api.OpenAIUsage
 
-	for scanner.Scan() {
+	for {
 		select {
 		case <-r.Context().Done():
 			return finalUsage
 		default:
 		}
 
-		line := strings.TrimSpace(scanner.Text())
+		raw, _ := reader.ReadBytes('\n')
+		if len(raw) == 0 {
+			break
+		}
+		line := strings.TrimSpace(string(raw))
 		if line == "" {
 			continue
 		}
@@ -800,11 +803,6 @@ func (p *Proxy) StreamResponse(w http.ResponseWriter, r *http.Request, ccResp *h
 		}
 	}
 
-	if err := scanner.Err(); err != nil && err != io.EOF {
-		if p.LogRequests && p.Verbose {
-			log.Printf("[ERROR] Scanner error: %v", err)
-		}
-	}
 	return finalUsage
 }
 
@@ -817,8 +815,7 @@ func (p *Proxy) WriteSSE(w io.Writer, flusher http.Flusher, resp api.OpenAIChatR
 
 // NonStreamResponse handles non-streaming response
 func (p *Proxy) NonStreamResponse(ctx context.Context, w http.ResponseWriter, ccResp *http.Response, requestID, model string, created int64) *api.OpenAIUsage {
-	scanner := bufio.NewScanner(ccResp.Body)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	reader := bufio.NewReader(ccResp.Body)
 
 	var content strings.Builder
 	var reasoning strings.Builder
@@ -828,7 +825,7 @@ func (p *Proxy) NonStreamResponse(ctx context.Context, w http.ResponseWriter, cc
 	toolCallByID := map[string]int{}
 	toolInputBuffers := map[string]*strings.Builder{}
 
-	for scanner.Scan() {
+	for {
 		select {
 		case <-ctx.Done():
 			usage := &api.OpenAIUsage{
@@ -843,7 +840,11 @@ func (p *Proxy) NonStreamResponse(ctx context.Context, w http.ResponseWriter, cc
 		default:
 		}
 
-		line := strings.TrimSpace(scanner.Text())
+		raw, _ := reader.ReadBytes('\n')
+		if len(raw) == 0 {
+			break
+		}
+		line := strings.TrimSpace(string(raw))
 		if line == "" {
 			continue
 		}
