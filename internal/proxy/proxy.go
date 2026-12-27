@@ -263,7 +263,7 @@ func (p *Proxy) CheckAPIKey(ctx context.Context, apiKey string) error {
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
 	if resp.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("CommandCode rejected the key %s", maskAPIKey(apiKey))
+		return fmt.Errorf("CommandCode rejected the key %s", MaskSecret(apiKey))
 	}
 	return nil
 }
@@ -314,14 +314,6 @@ func requestAPIKey(r *http.Request, body []byte) string {
 		}
 	}
 	return credentials[0].Key
-}
-
-// maskAPIKey returns a log-safe fingerprint of a key.
-func maskAPIKey(key string) string {
-	if len(key) <= 5 {
-		return fmt.Sprintf("len=%d", len(key))
-	}
-	return fmt.Sprintf("%s… (len=%d)", key[:5], len(key))
 }
 
 // resolveAPIKey picks the API key to use upstream and where it came from.
@@ -498,7 +490,7 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		errMsg = "invalid api key format"
 		logUsage()
 		p.writeOpenAIError(w, http.StatusUnauthorized,
-			fmt.Sprintf("Invalid API key %s: CommandCode keys start with user_. Get yours at https://commandcode.ai/settings/keys.", maskAPIKey(apiKey)),
+			fmt.Sprintf("Invalid API key %s: CommandCode keys start with user_. Get yours at https://commandcode.ai/settings/keys.", MaskSecret(apiKey)),
 			"authentication_error")
 		return
 	}

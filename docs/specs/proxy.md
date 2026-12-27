@@ -68,7 +68,7 @@ Núcleo del proxy: convierte OpenAI ↔ CommandCode, resuelve claves, llama a `/
 |---|---|---|---|
 | A1 | `NewProxy` deja `APIKeyMode=auto` pero `NormalizeAPIKeyMode("")`/`main` lo fuerzan a `required`. Quien construya `Proxy` sin normalizar obtiene otra política. | `proxy.go:97-104,363-374` | Tests/servicios que usen `NewProxy` a secas no reproducen el default real de `main`. |
 | A2 | `requestAPIKey`: un header presente pero no-`user_` gana a un body `user_` válido (fallback = primera fuente). | `proxy.go:311-316` | Un cliente con header basura + clave buena en body recibe 401 en modo `required`. |
-| A3 | `maskAPIKey` (`user_… (len=N)`) y `MaskSecret` (`user_… fp=… len=N`) formatean distinto el mismo dato; ambos «seguros» pero inconsistentes. | `proxy.go:320-325`; `credentials.go:24-36` | Mensajes de 401 vs logs no son comparables a simple vista. |
+| A3 | **Resuelto**: `maskAPIKey` eliminado; los mensajes 401 usan `MaskSecret` como el resto de logs. | `proxy.go:266,501`; `credentials.go:24-36` | — |
 | A4 | `NonStreamResponse` no vigila `r.Context().Done()` (sí `StreamResponse`). | `proxy.go:825` vs `614-618` | Un cliente que desconecta sigue consumiendo upstream hasta EOF en no-stream. |
 | A5 | **Aclarada como intencional**: `strPtr` (nil si vacío) y `ptr[T]` (nunca nil) tienen semántica wire distinta; no fusionar (sustituir uno por otro en partes vacías cambiaría el wire, `omitempty` no aplica a puntero no-nil). | `convert.go:134-139`; `proxy.go:271` | — |
 | A6 | **Resuelto**: README corregido; el endpoint devuelve config mínima solo con `$schema` + `providers.commandcode` y placeholder `user_CHANGEME`. | `README.md:245,430`; `template.go:29-45` | — |
