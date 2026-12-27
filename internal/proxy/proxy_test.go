@@ -203,6 +203,35 @@ func TestConvertMessagesAndTools(t *testing.T) {
 	}
 }
 
+func TestConvertEmptyContentHistory(t *testing.T) {
+	cases := []struct {
+		name string
+		msg  api.OpenAIMessage
+	}{
+		{"assistant content null", api.OpenAIMessage{Role: "assistant", Content: nil}},
+		{"assistant content cadena vacia", api.OpenAIMessage{Role: "assistant", Content: ""}},
+		{"user vacio", api.OpenAIMessage{Role: "user", Content: ""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			msgs := ConvertMessages([]api.OpenAIMessage{tc.msg})
+			if len(msgs) != 1 {
+				t.Fatalf("msgs=%d, want 1", len(msgs))
+			}
+			data, err := json.Marshal(msgs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), `"content":null`) {
+				t.Fatalf("content:null en el JSON convertido: %s", data)
+			}
+			if len(msgs[0].Content) != 1 || msgs[0].Content[0].Type != "text" || msgs[0].Content[0].Text == nil || *msgs[0].Content[0].Text != "" {
+				t.Fatalf("debe ser un unico part de texto vacio: %+v", msgs[0].Content)
+			}
+		})
+	}
+}
+
 func TestMapModel(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"deepseek-v4-pro", "deepseek/deepseek-v4-pro"},
