@@ -433,6 +433,27 @@ func TestResponsesConversion(t *testing.T) {
 	if resp.Choices[0].Message.Content != "OK" {
 		t.Fatalf("respuesta inesperada: %+v", resp.Choices)
 	}
+	// Tipos superiores no soportados (numero/objeto) -> 400 invalid_request_error.
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"input numerico", `{"model":"m","input":42}`},
+		{"input objeto", `{"model":"m","input":{"role":"user","content":"hi"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(tc.body))
+			r.Header.Set("Authorization", "Bearer user_testkey123")
+			rec := httptest.NewRecorder()
+			p.HandleResponses(rec, r)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("got %d body=%s, want 400", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), "unsupported responses input type") {
+				t.Fatalf("mensaje poco claro: %s", rec.Body.String())
+			}
+		})
+	}
 }
 
 func TestTemplateHandler(t *testing.T) {

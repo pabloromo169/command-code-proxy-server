@@ -1006,7 +1006,11 @@ func (p *Proxy) HandleResponses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	chatReq := responsesToChatRequest(responsesReq)
+	chatReq, err := responsesToChatRequest(responsesReq)
+	if err != nil {
+		p.writeOpenAIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+		return
+	}
 	rewritten, err := json.Marshal(chatReq)
 	if err != nil {
 		p.writeOpenAIError(w, http.StatusInternalServerError, "Failed to build request", "server_error")
@@ -1018,8 +1022,11 @@ func (p *Proxy) HandleResponses(w http.ResponseWriter, r *http.Request) {
 	p.HandleChatCompletions(w, r)
 }
 
-func responsesToChatRequest(req api.OpenAIResponsesRequest) api.OpenAIChatRequest {
-	messages := responsesInputToMessages(req.Input)
+func responsesToChatRequest(req api.OpenAIResponsesRequest) (api.OpenAIChatRequest, error) {
+	messages, err := responsesInputToMessages(req.Input)
+	if err != nil {
+		return api.OpenAIChatRequest{}, err
+	}
 	if req.Instructions != nil {
 		messages = append([]api.OpenAIMessage{{Role: "system", Content: req.Instructions}}, messages...)
 	}
@@ -1046,22 +1053,22 @@ func responsesToChatRequest(req api.OpenAIResponsesRequest) api.OpenAIChatReques
 		Stop:                req.Stop,
 		TopP:                req.TopP,
 		User:                req.User,
-	}
+	}, nil
 }
 
-func responsesInputToMessages(input any) []api.OpenAIMessage {
+func responsesInputToMessages(input any) ([]api.OpenAIMessage, error) {
 	switch v := input.(type) {
 	case nil:
-		return nil
+		return nil, nil
 	case string:
-		return []api.OpenAIMessage{{Role: "user", Content: v}}
+		return []api.OpenAIMessage{{Role: "user", Content: v}}, nil
 	case []any:
 		if messages := responseItemsToMessages(v); len(messages) > 0 {
-			return messages
+			return messages, nil
 		}
-		return []api.OpenAIMessage{{Role: "user", Content: v}}
+		return []api.OpenAIMessage{{Role: "user", Content: v}}, nil
 	default:
-		return []api.OpenAIMessage{{Role: "user", Content: v}}
+		return nil, fmt.Errorf("unsupported responses input type %T: expected string or array", input)
 	}
 }
 

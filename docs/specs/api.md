@@ -42,4 +42,4 @@ Paquete de solo tipos (sin funciones ni I/O): define el contrato JSON en las dos
 |---|---|---|---|
 | A1 | **Resuelto**: `OpenAIModel.MaxOutputTokens` lleva `omitempty` y `HandleModels` siempre lo rellena (69 modelos con `MaxOutputTokens: MaxOutputTokens`). | `openai.go:155`; `proxy.go:1140+` | — |
 | A2 | **Resuelto/definido**: `toOpenAIUsage` prioriza `CachedInputTokens` y solo usa `InputTokenDetails.CacheReadTokens` si el primero es 0; hay test con ambos campos que espera 5 y nunca 12. | `commandcode.go:76-80`; `proxy.go:424-427` | — |
-| A3 | `OpenAIResponsesRequest.Input any` sin tipo: acepta string/array/objeto; la conversión vive en `proxy`. | `openai.go:65` | Forma no garantizada por tipos; un `input` inesperado llega a conversación como vacío (verificar en `proxy`). |
+| A3 | **Resuelto (D6)**: `responsesInputToMessages` acepta `nil`/`string`/`[]any`; cualquier otro tipo superior devuelve error y `HandleResponses` responde 400 `invalid_request_error`. Tolerancia dentro del array intacta. | `openai.go:65`; `proxy.go:1009-1073` | — |
