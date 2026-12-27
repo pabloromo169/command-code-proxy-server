@@ -10,6 +10,8 @@ type CCToolOutput struct {
 type CCContentPart struct {
 	Type       string        `json:"type"`
 	Text       *string       `json:"text,omitempty"`
+	Image      *string       `json:"image,omitempty"`
+	MimeType   *string       `json:"mimeType,omitempty"`
 	ID         *string       `json:"id,omitempty"`
 	Name       *string       `json:"name,omitempty"`
 	Input      any           `json:"input,omitempty"`
