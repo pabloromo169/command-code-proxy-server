@@ -149,6 +149,31 @@ var modelAliasesNoDots = func() map[string]string {
 	return aliases
 }()
 
+// visionModels is the conservative allowlist of upstream model IDs that
+// accept structured image parts. Source: template capabilities plus the
+// A/B probe that proved deepseek/deepseek-v4.1-flash vision end to end.
+// Do not add models here without evidence: unknown models stay text-only
+// and receive a short image-omitted marker instead of the image.
+var visionModels = map[string]bool{
+	"deepseek/deepseek-v4.1-flash":          true,
+	"deepseek/deepseek-v4-flash-vision-exp": true,
+	"minimaxai/minimax-m3":                  true,
+	"moonshotai/kimi-k2.5":                  true,
+	"moonshotai/kimi-k2.6":                  true,
+	"qwen/qwen3.8-27b":                      true,
+	"qwen/qwen3.8-omni-flash":               true,
+	"stepfun/step-3.7-flash":                true,
+	"thinkingmachines/inkling":              true,
+	"xiaomi/mimo-v2.6-flash":                true,
+	"xiaomi/mimo-v2.6-pro":                  true,
+}
+
+// supportsVisionModel reports whether a mapped upstream model ID accepts
+// structured image parts (case-insensitive comparison).
+func supportsVisionModel(mappedModel string) bool {
+	return visionModels[strings.ToLower(strings.TrimSpace(mappedModel))]
+}
+
 // MapModel resolves short model names to CommandCode model IDs. Full IDs and
 // unknown names are passed through unchanged.
 func MapModel(name string) string {

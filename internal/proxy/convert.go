@@ -8,8 +8,98 @@ import (
 	"github.com/dev2k6/command-code-proxy-server/internal/api"
 )
 
+// imageRef is an extracted client image: a data URL (mime+base64) or a
+// remote http(s) URL that must never be fetched.
+type imageRef struct {
+	mime   string // data-URL mime, or "" for remote/unknown
+	data   string // base64 payload without the data: prefix
+	remote string // non-empty for http(s) URLs
+}
+
+const textOnlyImageMarker = "[image omitted: the active model is text-only]"
+const remoteImageMarker = "[Image omitted: remote image URL not forwarded]"
+
+// extractImageRef pulls mime+data out of an image_url/input_image/image
+// part in any of its client shapes.
+func extractImageRef(part map[string]any) imageRef {
+	switch v := part["image_url"].(type) {
+	case string:
+		return classifyImageURL(v)
+	case map[string]any:
+		if url, ok := v["url"].(string); ok && url != "" {
+			return classifyImageURL(url)
+		}
+	}
+	if url, ok := part["url"].(string); ok && url != "" {
+		return classifyImageURL(url)
+	}
+	if s, ok := part["image"].(string); ok && s != "" {
+		return classifyImageURL(s)
+	}
+	if src, ok := part["source"].(map[string]any); ok {
+		mime, _ := src["media_type"].(string)
+		if mime == "" {
+			mime, _ = src["mediaType"].(string)
+		}
+		data, _ := src["data"].(string)
+		return imageRef{mime: mime, data: data}
+	}
+	data, _ := part["data"].(string)
+	mime, _ := part["mimeType"].(string)
+	if mime == "" {
+		mime, _ = part["media_type"].(string)
+	}
+	return imageRef{mime: mime, data: data}
+}
+
+// classifyImageURL splits a data URL into mime+payload, flags remote
+// http(s) URLs, and treats anything else as bare base64 data.
+func classifyImageURL(raw string) imageRef {
+	if strings.HasPrefix(raw, "data:") {
+		rest := strings.TrimPrefix(raw, "data:")
+		mime, data, _ := strings.Cut(rest, ";base64,")
+		return imageRef{mime: mime, data: data}
+	}
+	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
+		return imageRef{remote: raw}
+	}
+	return imageRef{data: raw}
+}
+
+// imageToPart converts one extracted image for a message part: a
+// structured upstream image part only for vision models; otherwise a
+// short marker without base64 (remote URLs are never forwarded).
+func imageToPart(ref imageRef, vision bool) api.CCContentPart {
+	if ref.remote != "" {
+		return api.CCContentPart{Type: "text", Text: strPtr(remoteImageMarker)}
+	}
+	if !vision || ref.data == "" {
+		return api.CCContentPart{Type: "text", Text: strPtr(textOnlyImageMarker)}
+	}
+	mime := ref.mime
+	if mime == "" {
+		mime = "image/png"
+	}
+	dataURL := "data:" + mime + ";base64," + ref.data
+	return api.CCContentPart{Type: "image", Image: &dataURL, MimeType: &mime}
+}
+
+// imageStringMarker renders an image for string-only contexts
+// (system/developer, tool results): mime and approximate size, never
+// the data URL itself.
+func imageStringMarker(ref imageRef) string {
+	if ref.remote != "" {
+		return remoteImageMarker
+	}
+	mime := ref.mime
+	if mime == "" {
+		mime = "image/png"
+	}
+	return fmt.Sprintf("[%s omitted: %s, ~%d KiB]", "image", mime, len(ref.data)*3/4/1024)
+}
+
 // Convert OpenAI messages to CommandCode format
-func ConvertMessages(openAIMsgs []api.OpenAIMessage) []api.CCMessage {
+func ConvertMessages(openAIMsgs []api.OpenAIMessage, vision bool) []api.CCMessage {
 	var ccMsgs []api.CCMessage
 	toolNames := map[string]string{}
 
@@ -51,7 +141,7 @@ func ConvertMessages(openAIMsgs []api.OpenAIMessage) []api.CCMessage {
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
 			var contentParts []api.CCContentPart
 			if m.Content != nil && m.Content != "" {
-				contentParts = parseContent(m.Content, toolNames)
+				contentParts = parseContent(m.Content, toolNames, vision)
 			}
 			addedTools := map[string]bool{}
 			for _, part := range contentParts {
@@ -76,7 +166,7 @@ func ConvertMessages(openAIMsgs []api.OpenAIMessage) []api.CCMessage {
 			continue
 		}
 
-		ccMsgs = append(ccMsgs, api.CCMessage{Role: m.Role, Content: parseContent(m.Content, toolNames)})
+		ccMsgs = append(ccMsgs, api.CCMessage{Role: m.Role, Content: parseContent(m.Content, toolNames, vision)})
 	}
 	return ccMsgs
 }
@@ -188,13 +278,8 @@ func contentPartToString(content any) string {
 				return text
 			}
 		}
-		if imgURL, ok := v["image_url"].(map[string]any); ok {
-			if url, ok := imgURL["url"].(string); ok {
-				return "[Image URL: " + url + "]"
-			}
-		}
-		if url, ok := v["image_url"].(string); ok {
-			return "[Image URL: " + url + "]"
+		if typ, _ := v["type"].(string); typ == "image_url" || typ == "input_image" || typ == "image" {
+			return imageStringMarker(extractImageRef(v))
 		}
 		data, err := json.Marshal(v)
 		if err != nil {
@@ -223,7 +308,7 @@ func ensureNonEmptyContent(parts []api.CCContentPart) []api.CCContentPart {
 	return parts
 }
 
-func parseContent(content interface{}, toolNames map[string]string) []api.CCContentPart {
+func parseContent(content interface{}, toolNames map[string]string, vision bool) []api.CCContentPart {
 	switch v := content.(type) {
 	case nil:
 		return emptyTextPart()
@@ -246,9 +331,7 @@ func parseContent(content interface{}, toolNames map[string]string) []api.CCCont
 					parts = append(parts, api.CCContentPart{Type: "text", Text: strPtr(text)})
 				}
 			case "image_url", "input_image", "image":
-				if text := contentPartToString(partMap); text != "" {
-					parts = append(parts, api.CCContentPart{Type: "text", Text: strPtr(text)})
-				}
+				parts = append(parts, imageToPart(extractImageRef(partMap), vision))
 			case "tool_use", "tool-call":
 				id, _ := partMap["id"].(string)
 				if id == "" {
