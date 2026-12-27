@@ -57,6 +57,7 @@ Núcleo del proxy: convierte OpenAI ↔ CommandCode, resuelve claves, llama a `/
 
 - Body cliente >64MiB: `LimitReader` trunca en silencio → JSON inválido → 400.
 - Línea NDJSON corrupta: se ignora (`continue`) en stream y no-stream.
+- Lectura NDJSON sin límite por línea (`bufio.Reader.ReadBytes`, entrega también la última línea sin salto final); el antiguo `bufio.Scanner` con tope de 1 MiB descartaba líneas mayores sin error visible.
 - Evento `error` en stream: solo se loguea en verbose; no altera la respuesta ya iniciada.
 - `arguments` de tool no-JSON: viaja como `{"arguments": "<raw>"}`.
 - Modelo desconocido: pasa tal cual al upstream (error allí, mapeado como arriba).

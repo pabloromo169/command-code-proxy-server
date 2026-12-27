@@ -557,3 +557,48 @@ func TestUsageLogger(t *testing.T) {
 		t.Fatalf("record inesperado: %+v", rec)
 	}
 }
+
+// Una linea NDJSON de 2 MiB (por encima del antiguo tope de 1 MiB) debe
+// completarse intacta tanto en stream como en no-stream.
+func TestLargeNDJSONLine(t *testing.T) {
+	big := strings.Repeat("x", 2<<20)
+	ndjson := "{\"type\":\"text-delta\",\"text\":\"" + big + "\"}\n" +
+		"{\"type\":\"finish\",\"finishReason\":\"stop\",\"totalUsage\":{\"inputTokens\":10,\"outputTokens\":2}}\n"
+	srv := fakeUpstream(t, 200, ndjson, nil)
+	p := NewProxy("")
+	p.BaseURL = srv.URL
+	p.APIKeyMode = APIKeyModeRequired
+
+	mkReq := func(stream bool) *http.Request {
+		payload := map[string]any{"model": "deepseek-v4.1-flash", "messages": []any{map[string]any{"role": "user", "content": "hi"}}, "stream": stream}
+		b, _ := json.Marshal(payload)
+		r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(b))
+		r.Header.Set("Authorization", "Bearer user_testkey123")
+		return r
+	}
+
+	// No-stream: el contenido de 2 MiB llega intacto en un unico JSON.
+	rec := httptest.NewRecorder()
+	p.HandleChatCompletions(rec, mkReq(false))
+	if rec.Code != 200 {
+		t.Fatalf("no-stream: got %d", rec.Code)
+	}
+	var resp api.OpenAIChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("no-stream JSON invalido: %v", err)
+	}
+	content, _ := resp.Choices[0].Message.Content.(string)
+	if len(resp.Choices) != 1 || resp.Choices[0].Message == nil || content != big {
+		t.Fatalf("no-stream contenido no intacto (len=%d)", len(content))
+	}
+
+	// Stream: el delta de 2 MiB llega intacto dentro del SSE.
+	rec = httptest.NewRecorder()
+	p.HandleChatCompletions(rec, mkReq(true))
+	if rec.Code != 200 {
+		t.Fatalf("stream: got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), big) || !strings.Contains(rec.Body.String(), "[DONE]") {
+		t.Fatalf("stream contenido no intacto o sin DONE")
+	}
+}
