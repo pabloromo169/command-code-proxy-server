@@ -61,3 +61,51 @@ func TestAppVersionConstant(t *testing.T) {
 		t.Fatalf("repositoryURL inesperada: %q", repositoryURL)
 	}
 }
+
+func TestResolvePrecedence(t *testing.T) {
+	cases := []struct {
+		name            string
+		explicit        bool
+		flagVal, envVal string
+		want            string
+	}{
+		{"flag explicito required gana a env server", true, "required", "server", "required"},
+		{"env rellena el default sin flag", false, "required", "server", "server"},
+		{"sin flag ni env queda el default", false, "required", "", "required"},
+		{"flag explicito vacio gana a env", true, "", "user_env", ""},
+		{"env rellena vacio sin flag", false, "", "user_env", "user_env"},
+		{"sin nada queda vacio", false, "", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolvePrecedence(tc.explicit, tc.flagVal, tc.envVal); got != tc.want {
+				t.Fatalf("resolvePrecedence(%v,%q,%q) = %q, want %q", tc.explicit, tc.flagVal, tc.envVal, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveBoolPrecedence(t *testing.T) {
+	cases := []struct {
+		name     string
+		explicit bool
+		flagVal  bool
+		envVal   string
+		want     bool
+	}{
+		{"-log-verbose gana a env false", true, true, "false", true},
+		{"flag false explicito gana a env true", true, false, "1", false},
+		{"env rellena sin flag (false)", false, false, "false", false},
+		{"env rellena sin flag (0)", false, true, "0", false},
+		{"env rellena sin flag (yes=true)", false, false, "yes", true},
+		{"sin flag ni env queda el default", false, true, "", true},
+		{"env FALSE en mayusculas es false", false, true, "FALSE", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveBoolPrecedence(tc.explicit, tc.flagVal, tc.envVal); got != tc.want {
+				t.Fatalf("resolveBoolPrecedence(%v,%v,%q) = %v, want %v", tc.explicit, tc.flagVal, tc.envVal, got, tc.want)
+			}
+		})
+	}
+}

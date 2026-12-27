@@ -47,4 +47,4 @@ Punto de entrada: flags + env → `proxy.Proxy` + `server.Server`, banner de arr
 |---|---|---|---|
 | A1 | **Resuelto**: bloque de usage log duplicado eliminado; queda un solo `NewUsageLogger`/`defer Close` con el mensaje del primer bloque (con path). | `main.go:66-74` | — |
 | A2 | `repositoryURL` y el checker de versión apuntan al upstream `dev2k6/...`, no al fork. | `main.go:15`; ver spec `update` A1 | El banner enlaza al repo original; coherente con A1 de `update`. |
-| A3 | Booleanos de env sobreescriben flags a diferencia del resto de opciones. | `main.go:37-45` vs `31-36,47-52` | `COMMANDCODE_LOG_VERBOSE=false` gana aunque pases `-log-verbose`. Intencionado o descuido: decidir. |
+| A3 | **Resuelto (D2)**: precedencia uniforme flag explícito > env > default para todas las opciones (`flag.Visit` + `resolvePrecedence`/`resolveBoolPrecedence`); el parseo booleano de env se mantiene. | `main.go:32-40,75-92` | — |

@@ -29,28 +29,15 @@ func main() {
 	showVersion := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
 
-	if *apiKey == "" {
-		*apiKey = os.Getenv("COMMANDCODE_API_KEY")
-	}
-	if mode := os.Getenv("COMMANDCODE_API_KEY_MODE"); mode != "" && *apiKeyMode == "required" {
-		*apiKeyMode = mode
-	}
-	if v := os.Getenv("COMMANDCODE_LOG_REQUESTS"); v != "" {
-		*logRequests = v != "0" && strings.ToLower(v) != "false"
-	}
-	if v := os.Getenv("COMMANDCODE_LOG_BODIES"); v != "" {
-		*logBodies = v != "0" && strings.ToLower(v) != "false"
-	}
-	if v := os.Getenv("COMMANDCODE_LOG_VERBOSE"); v != "" {
-		*logVerbose = v != "0" && strings.ToLower(v) != "false"
-	}
-
-	if v := os.Getenv("COMMANDCODE_TZ"); v != "" && *timezone == "" {
-		*timezone = v
-	}
-	if v := os.Getenv("COMMANDCODE_USAGE_LOG"); v != "" && *usageLog == "" {
-		*usageLog = v
-	}
+	explicit := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	*apiKey = resolvePrecedence(explicit["api-key"], *apiKey, os.Getenv("COMMANDCODE_API_KEY"))
+	*apiKeyMode = resolvePrecedence(explicit["api-key-mode"], *apiKeyMode, os.Getenv("COMMANDCODE_API_KEY_MODE"))
+	*logRequests = resolveBoolPrecedence(explicit["log-requests"], *logRequests, os.Getenv("COMMANDCODE_LOG_REQUESTS"))
+	*logVerbose = resolveBoolPrecedence(explicit["log-verbose"], *logVerbose, os.Getenv("COMMANDCODE_LOG_VERBOSE"))
+	*logBodies = resolveBoolPrecedence(explicit["log-bodies"], *logBodies, os.Getenv("COMMANDCODE_LOG_BODIES"))
+	*timezone = resolvePrecedence(explicit["tz"], *timezone, os.Getenv("COMMANDCODE_TZ"))
+	*usageLog = resolvePrecedence(explicit["usage-log"], *usageLog, os.Getenv("COMMANDCODE_USAGE_LOG"))
 
 	if *showVersion {
 		fmt.Println(versionText())
@@ -83,6 +70,25 @@ func main() {
 	if err := srv.Start(); err != nil {
 		log.Fatalf("Server failed: %v", err)
 	}
+}
+
+// resolvePrecedence applies the uniform flag > env > default rule for
+// string options: an explicit flag wins, otherwise a non-empty env fills
+// the default, otherwise the flag value (the default) stands.
+func resolvePrecedence(explicit bool, flagVal, envVal string) string {
+	if explicit || envVal == "" {
+		return flagVal
+	}
+	return envVal
+}
+
+// resolveBoolPrecedence is resolvePrecedence for booleans, keeping the
+// existing env parsing: only "0" and "false" (case-insensitive) are false.
+func resolveBoolPrecedence(explicit bool, flagVal bool, envVal string) bool {
+	if explicit || envVal == "" {
+		return flagVal
+	}
+	return envVal != "0" && strings.ToLower(envVal) != "false"
 }
 
 func versionText() string {
