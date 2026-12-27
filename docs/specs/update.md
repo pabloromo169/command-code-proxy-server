@@ -40,5 +40,5 @@ Aviso de nueva versión: compara `appVersion` local contra los tags de GitHub. �
 
 | # | Ambigüedad | Fuente | Impacto |
 |---|---|---|---|
-| A1 | `tagsURL` apunta al repo **upstream** (`dev2k6/command-code-proxy-server`), no al fork (`pabloromo169/...`). El aviso compara contra tags del proyecto original, abandonado en v1.0.7 según `AGENTS.md`. | `update.go:12` | Un fork en v1.0.11 nunca verá aviso de sus propias releases; sí vería un hypothetical tag upstream mayor. Decidir si es intencionado. |
+| A1 | **Resuelto (D1)**: `tagsURL` apunta al fork `pabloromo169/command-code-proxy-server` (repo público, fork sin token, seam `var` conservado). | `update.go:13` | — |
 | A2 | **Resuelto**: `latestTag` descarta tags con componentes no numéricos entre los 3 primeros (`v9999.x`, `nightly`, `v9.9.9-beta`); `v1.2` y `v1.0.11.4` siguen válidos. `parseVersion` sin cambios. | `update.go:47,57-71` | — |

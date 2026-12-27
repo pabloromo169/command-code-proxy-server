@@ -57,8 +57,8 @@ func TestAppVersionConstant(t *testing.T) {
 	if appVersion != "v1.0.11" {
 		t.Fatalf("appVersion = %q, want v1.0.11 (spec main.md)", appVersion)
 	}
-	if !strings.HasPrefix(repositoryURL, "https://github.com/") {
-		t.Fatalf("repositoryURL inesperada: %q", repositoryURL)
+	if repositoryURL != "https://github.com/pabloromo169/command-code-proxy-server" {
+		t.Fatalf("repositoryURL debe apuntar al fork: %q", repositoryURL)
 	}
 }
 

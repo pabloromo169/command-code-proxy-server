@@ -13,7 +13,7 @@ import (
 )
 
 const appVersion = "v1.0.11"
-const repositoryURL = "https://github.com/dev2k6/command-code-proxy-server"
+const repositoryURL = "https://github.com/pabloromo169/command-code-proxy-server"
 const debugLogging = false
 
 func main() {
