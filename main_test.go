@@ -54,8 +54,8 @@ func TestDescribeRequestLog(t *testing.T) {
 }
 
 func TestAppVersionConstant(t *testing.T) {
-	if appVersion != "v1.0.11" {
-		t.Fatalf("appVersion = %q, want v1.0.11 (spec main.md)", appVersion)
+	if appVersion != "v1.0.12" {
+		t.Fatalf("appVersion = %q, want v1.0.12 (spec main.md)", appVersion)
 	}
 	if repositoryURL != "https://github.com/pabloromo169/command-code-proxy-server" {
 		t.Fatalf("repositoryURL debe apuntar al fork: %q", repositoryURL)
