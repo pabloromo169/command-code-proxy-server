@@ -97,7 +97,7 @@ type Proxy struct {
 func NewProxy(apiKey string) *Proxy {
 	return &Proxy{
 		APIKey:     sanitizeAPIKey(apiKey),
-		APIKeyMode: APIKeyModeAuto,
+		APIKeyMode: NormalizeAPIKeyMode(""),
 		BaseURL:    defaultBaseURL,
 		Client:     &http.Client{Timeout: defaultTimeout},
 	}
