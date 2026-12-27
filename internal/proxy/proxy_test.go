@@ -106,6 +106,19 @@ func TestRequestAPIKeySources(t *testing.T) {
 	if got := requestAPIKey(req2, nil); got != "user_query" {
 		t.Fatalf("query: got %q", got)
 	}
+	// Header invalido + body valido -> gana body (primera user_ valida).
+	req4 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"api_key":"user_body"}`))
+	req4.Header.Set("Authorization", "Bearer sk-invalidheader")
+	body4, _ := io.ReadAll(req4.Body)
+	if got := requestAPIKey(req4, body4); got != "user_body" {
+		t.Fatalf("body valido debe ganar a header invalido: got %q", got)
+	}
+	// Solo invalida -> la primera encontrada (diagnostico).
+	req5 := httptest.NewRequest(http.MethodGet, "/v1/models?api_key=sk-first", nil)
+	req5.Header.Set("Authorization", "Bearer sk-header")
+	if got := requestAPIKey(req5, nil); got != "sk-header" {
+		t.Fatalf("sin valida debe devolver la primera: got %q", got)
+	}
 	// Sin fuentes -> vacio.
 	req3 := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	if got := requestAPIKey(req3, nil); got != "" {

@@ -302,14 +302,16 @@ func sanitizeAPIKey(raw string) string {
 }
 
 // requestAPIKey reads the client key from every supported source: headers,
-// query string, cookies and JSON body fields. Headers win.
+// query string, cookies and JSON body fields. It returns the first valid
+// user_ key in that order; if none is valid, the first credential found
+// (diagnostic), or "" when there is none.
 func requestAPIKey(r *http.Request, body []byte) string {
 	credentials := CredentialSources(r, body)
 	if len(credentials) == 0 {
 		return ""
 	}
 	for _, cred := range credentials {
-		if strings.HasPrefix(cred.Source, "header:") && looksLikeCommandCodeKey(cred.Key) {
+		if looksLikeCommandCodeKey(cred.Key) {
 			return cred.Key
 		}
 	}
