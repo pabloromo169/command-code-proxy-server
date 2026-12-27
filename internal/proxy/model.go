@@ -133,10 +133,11 @@ var modelAliases = map[string]string{
 	// Ornith
 	"ornith-1.5-122b": "ornith/ornith-1.5-122b",
 	// Free models on Go
-	"beam":          "reflection/beam:free",
-	"beam-free":     "reflection/beam:free",
-	"glyph-cluster": "stealth/glyph-cluster:free",
-	"laguna-s-2.1":  "poolside/laguna-s-2.1-free",
+	"beam":           "reflection/beam:free",
+	"beam-free":      "reflection/beam:free",
+	"glyph-cluster":  "stealth/glyph-cluster:free",
+	"laguna-s-2.1":   "poolside/laguna-s-2.1-free",
+	"ling-3.0-flash": "inclusionai/ling-3.0-flash-free",
 }
 
 // modelAliasesNoDots accepts version spellings without dots, e.g. "deepseek-v41-flash".

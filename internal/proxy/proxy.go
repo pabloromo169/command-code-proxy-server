@@ -1278,6 +1278,10 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 			{ID: "recursive/flint-v1.1:free", Object: "model", Created: 0, OwnedBy: "recursive", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 			// reflectionai
 			{ID: "reflection/beam-contributor:free", Object: "model", Created: 0, OwnedBy: "reflectionai", ContextLength: 1048576, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			// Poolside (free)
+			{ID: "poolside/laguna-s-2.1-free", Object: "model", Created: 0, OwnedBy: "poolside", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
+			// inclusionAI (free)
+			{ID: "inclusionai/ling-3.0-flash-free", Object: "model", Created: 0, OwnedBy: "inclusionai", ContextLength: 262144, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{}},
 			// subquadratic
 			{ID: "subquadratic/subq-savant-1.4", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.01}},
 			{ID: "subquadratic/subq-savant-1.5", Object: "model", Created: 0, OwnedBy: "subquadratic", ContextLength: 4194304, MaxOutputTokens: MaxOutputTokens, Pricing: &api.ModelPricing{InputPerMillion: 0.10, OutputPerMillion: 0.50, CacheReadPerMillion: 0.01}},
