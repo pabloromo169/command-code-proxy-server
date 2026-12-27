@@ -37,7 +37,7 @@ Núcleo del proxy: convierte OpenAI ↔ CommandCode, resuelve claves, llama a `/
 | Conversión tools | `function` con/sin `parameters`, otros tipos | `{name,input_schema[,description]}`; schema vacío por defecto; no-function pasa tal cual; sin tools → `[]` | `convert.go:80-121` |
 | System | Varios `system`/`developer` | Concatenados con `\n`, fuera de `messages` | `convert.go:294-308` |
 | Alias de modelo | `deepseek-v4-pro`, `DeepSeek V4.1 Flash`, `deepseek-v41-flash`, desconocido | ID completo / misma entrada si no hay alias | `model.go:155-164` |
-| `/v1/models` | GET | Lista fija con `max_output_tokens=200000` y pricing (free: pricing vacío) | `proxy.go:1136-1235` |
+| `/v1/models` | GET | Lista fija con `max_output_tokens=200000` y pricing (free: pricing vacío; incluye `poolside/laguna-s-2.1-free` e `inclusionai/ling-3.0-flash-free`) | `proxy.go:1136-1235` |
 | `/v1/auth/check` | Sin clave / placeholder / clave inválida / válida (upstream falso 400) | `valid/source/fingerprint/matches_reference`; en `required` sin cliente pero con servidor: diagnóstico `used_for_chat=false` | `proxy.go:1086-1134` |
 | `/v1/responses` | `input` string/array, `instructions` | Reescribe a chat y delega en `HandleChatCompletions`; conserva clave hallada en el body original vía header | `proxy.go:971-1084` |
 | Template opencode | GET/POST, fichero con clave real | GET 200 con `apiKey` forzado a `user_CHANGEME`; POST 405; sin fichero 404 | `template.go:29-45` |
