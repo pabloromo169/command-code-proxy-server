@@ -256,6 +256,34 @@ func TestExtractSystemDeveloperRole(t *testing.T) {
 	}
 }
 
+func TestFreeModelAliasesAndCatalog(t *testing.T) {
+	if got := MapModel("laguna-s-2.1"); got != "poolside/laguna-s-2.1-free" {
+		t.Fatalf("MapModel(laguna-s-2.1) = %q, want poolside/laguna-s-2.1-free", got)
+	}
+	if got := MapModel("ling-3.0-flash"); got != "inclusionai/ling-3.0-flash-free" {
+		t.Fatalf("MapModel(ling-3.0-flash) = %q, want inclusionai/ling-3.0-flash-free", got)
+	}
+	p := NewProxy("")
+	rec := httptest.NewRecorder()
+	p.HandleModels(rec, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	if rec.Code != 200 {
+		t.Fatalf("HandleModels: got %d", rec.Code)
+	}
+	var list api.OpenAIModelList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, m := range list.Data {
+		seen[m.ID] = true
+	}
+	for _, id := range []string{"poolside/laguna-s-2.1-free", "inclusionai/ling-3.0-flash-free"} {
+		if !seen[id] {
+			t.Fatalf("modelo free %s ausente en /v1/models", id)
+		}
+	}
+}
+
 func TestMapModel(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"deepseek-v4-pro", "deepseek/deepseek-v4-pro"},
