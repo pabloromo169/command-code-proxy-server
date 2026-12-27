@@ -35,7 +35,7 @@ Núcleo del proxy: convierte OpenAI ↔ CommandCode, resuelve claves, llama a `/
 | Uso/caché | `totalUsage` con `cachedInputTokens=0` + detalle | Caché desde `inputTokenDetails.cacheReadTokens`; nunca suma ambos | `proxy.go:412-437` |
 | Conversión mensajes | String, partes, `tool` role, assistant+tool_calls, content vacío/null en histórico | `text` / `tool-result` (`error-text` si prefijo `Error:`) / `tool-call` deduplicado por ID; no-tool vacío → un part `text` vacío, nunca `content:null` | `convert.go:12-78,205-291` |
 | Conversión tools | `function` con/sin `parameters`, otros tipos | `{name,input_schema[,description]}`; schema vacío por defecto; no-function pasa tal cual; sin tools → `[]` | `convert.go:80-121` |
-| System | Varios `system` | Concatenados con `\n`, fuera de `messages` | `convert.go:294-308` |
+| System | Varios `system`/`developer` | Concatenados con `\n`, fuera de `messages` | `convert.go:294-308` |
 | Alias de modelo | `deepseek-v4-pro`, `DeepSeek V4.1 Flash`, `deepseek-v41-flash`, desconocido | ID completo / misma entrada si no hay alias | `model.go:155-164` |
 | `/v1/models` | GET | Lista fija con `max_output_tokens=200000` y pricing (free: pricing vacío) | `proxy.go:1136-1235` |
 | `/v1/auth/check` | Sin clave / placeholder / clave inválida / válida (upstream falso 400) | `valid/source/fingerprint/matches_reference`; en `required` sin cliente pero con servidor: diagnóstico `used_for_chat=false` | `proxy.go:1086-1134` |

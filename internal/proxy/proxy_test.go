@@ -232,6 +232,30 @@ func TestConvertEmptyContentHistory(t *testing.T) {
 	}
 }
 
+func TestExtractSystemDeveloperRole(t *testing.T) {
+	sys, rest := ExtractSystem([]api.OpenAIMessage{
+		{Role: "developer", Content: "dev instructions"},
+		{Role: "user", Content: "hi"},
+	})
+	if sys != "dev instructions" {
+		t.Fatalf("developer debe ir a system: got %q", sys)
+	}
+	if len(rest) != 1 || rest[0].Role != "user" {
+		t.Fatalf("developer no debe quedar en rest: %+v", rest)
+	}
+	sys2, rest2 := ExtractSystem([]api.OpenAIMessage{
+		{Role: "system", Content: "S1"},
+		{Role: "developer", Content: "D2"},
+		{Role: "user", Content: "hi"},
+	})
+	if sys2 != "S1\nD2" {
+		t.Fatalf("system+developer deben concatenar con salto de linea: got %q", sys2)
+	}
+	if len(rest2) != 1 || rest2[0].Role != "user" {
+		t.Fatalf("rest inesperado: %+v", rest2)
+	}
+}
+
 func TestMapModel(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"deepseek-v4-pro", "deepseek/deepseek-v4-pro"},
