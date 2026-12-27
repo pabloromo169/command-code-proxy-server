@@ -6,7 +6,7 @@ OpenAI-compatible proxy (Go). Repo upstream dev2k6/command-code-proxy-server, ab
 - main.go: flags CLI + env (COMMANDCODE_*), version const, arranca server+update checker.
 - internal/proxy/ (nucleo): credenciales y modos de key, conversion OpenAI<->CommandCode, catalogo de modelos (model.go + template.go), logs enmascarados, usage log JSONL.
 - internal/api/: tipos de la API upstream de CommandCode (commandcode.go, openai.go).
-- internal/server/: HTTP server (server.go): /v1/chat/completions, /v1/models, /v1/auth/check, /health.
+- internal/server/: HTTP server (server.go): /v1/chat/completions, /chat/completions (alias), /v1/models, /v1/auth/check, /health.
 - internal/update/: aviso de nueva version comparando tags de GitHub.
 - internal/version/: constante/versionado.
 

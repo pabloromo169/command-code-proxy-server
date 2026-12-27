@@ -40,6 +40,6 @@ Paquete de solo tipos (sin funciones ni I/O): define el contrato JSON en las dos
 
 | # | Ambigüedad | Fuente | Impacto |
 |---|---|---|---|
-| A1 | `OpenAIModel.MaxOutputTokens` usa tag `json:"max_output_tokens"` pero el campo es `int` sin `omitempty`: siempre presente (0 si no se rellena). | `openai.go:101` | Correcto hoy porque `HandleModels` lo rellena siempre; si faltara, saldría `0`. |
-| A2 | `CCStreamEvent.TotalUsage.InputTokenDetails` vs `CachedInputTokens` duplican info de caché con distinta fuente (upstream). | `commandcode.go:76-80` | El proxy debe elegir una; riesgo de doble conteo si se suman (ver spec `proxy`). |
+| A1 | **Resuelto**: `OpenAIModel.MaxOutputTokens` lleva `omitempty` y `HandleModels` siempre lo rellena (69 modelos con `MaxOutputTokens: MaxOutputTokens`). | `openai.go:155`; `proxy.go:1140+` | — |
+| A2 | **Resuelto/definido**: `toOpenAIUsage` prioriza `CachedInputTokens` y solo usa `InputTokenDetails.CacheReadTokens` si el primero es 0; hay test con ambos campos que espera 5 y nunca 12. | `commandcode.go:76-80`; `proxy.go:424-427` | — |
 | A3 | `OpenAIResponsesRequest.Input any` sin tipo: acepta string/array/objeto; la conversión vive en `proxy`. | `openai.go:65` | Forma no garantizada por tipos; un `input` inesperado llega a conversación como vacío (verificar en `proxy`). |

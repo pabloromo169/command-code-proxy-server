@@ -41,4 +41,4 @@ Paquete que resuelve la versión del CLI `command-code` publicada en npm para la
 |---|---|---|---|
 | A1 | `init()` descarta el `VersionInfo` fetched: no pobla la caché. El comentario «will retry on first use» es cierto pero el fetch inicial no sirve para nada (solo calienta DNS/TLS). | `version.go:88-91` | Primera petición paga el fetch igualmente; trabajo wasted en arranque. |
 | A2 | `http.Get` sin timeout ni contexto cancelable. | `version.go:59` | Paquete de red lento puede bloquear `GetCommandCodeVersion()` (y por tanto la construcción del header upstream). |
-| A3 | Fallback devuelve caché caducada indistinguible de fresca. | `version.go:41-45` | Un `x-command-code-version` muy viejo puede persistir si npm cae; el upstream podría rechazarlo como «out of date». |
+| A3 | **Aceptado sin límite (D3)**: el fallback devuelve la caché caducada aunque el upstream la rechace como «out of date»; se acepta. | `version.go:41-45` | — |

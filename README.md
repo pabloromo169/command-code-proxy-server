@@ -242,10 +242,11 @@ Returns an OpenAI-compatible model list.
 GET /opencode-template.jsonc
 ```
 
-Returns the full `opencode.jsonc` template with the same model catalog and
-`"apiKey": "user_CHANGEME"`. It contains no secret, so it is safe to
-copy or publish. Requests that still use that placeholder are rejected with an
-explicit error telling the user to edit `providers.commandcode.settings.apiKey`.
+Returns a minimal `opencode.jsonc` config containing only `$schema` and
+`providers.commandcode`, with `"apiKey": "user_CHANGEME"`. It contains no
+secret, so it is safe to copy or publish. Requests that still use that
+placeholder are rejected with an explicit error telling the user to edit
+`providers.commandcode.settings.apiKey`.
 Override the served file with `COMMANDCODE_OPENCODE_TEMPLATE`.
 
 ```bash
