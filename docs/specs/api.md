@@ -9,7 +9,7 @@ Paquete de solo tipos (sin funciones ni I/O): define el contrato JSON en las dos
 | `OpenAIChatRequest`, `OpenAIResponsesRequest`, `OpenAIMessage`, `OpenAITool`, `ToolFunction` | Cliente OpenAI → proxy (`/v1/chat/completions`, `/v1/responses`) | `openai.go:11-46,61-80` |
 | `OpenAIChatResponse`, `OpenAIChoice`, `OpenAIModel/List`, `OpenAIUsage`, `OpenAIResponsesResponse` | Proxy → cliente OpenAI (JSON/SSE convertido en `proxy`) | `openai.go:48-59,82-110` |
 | `CCRequestBody{Config, Memory, Taste, Skills, Params, ThreadID}` | Proxy → upstream `POST /alpha/generate` | `commandcode.go:50-57` |
-| `CCConfig`, `CCChatParams`, `CCMessage`, `CCContentPart`, `CCToolOutput` | Estructura del body upstream | `commandcode.go:5-48` |
+| `CCConfig`, `CCChatParams`, `CCMessage`, `CCContentPart{..., Image *string `json:"image,omitempty"`, MimeType *string `json:"mimeType,omitempty"`}`, `CCToolOutput` | Estructura del body upstream | `commandcode.go:5-48` |
 | `CCStreamEvent` | Upstream NDJSON → `proxy.StreamResponse` | `commandcode.go:59-82` |
 
 ## Comportamiento (contrato wire)

@@ -166,7 +166,7 @@ func TestConvertMessagesAndTools(t *testing.T) {
 		{Role: "assistant", ToolCalls: []api.ToolCall{{ID: "c1", Type: "function", Function: api.FunctionCall{Name: "ping", Arguments: `{"x":1}`}}}},
 		{Role: "tool", ToolCallID: "c1", Content: "ok"},
 		{Role: "tool", ToolCallID: "zzz", Content: "Error: boom"},
-	})
+	}, false)
 	if len(msgs) != 3 {
 		t.Fatalf("msgs=%d, want 3", len(msgs))
 	}
@@ -214,7 +214,7 @@ func TestConvertEmptyContentHistory(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			msgs := ConvertMessages([]api.OpenAIMessage{tc.msg})
+			msgs := ConvertMessages([]api.OpenAIMessage{tc.msg}, false)
 			if len(msgs) != 1 {
 				t.Fatalf("msgs=%d, want 1", len(msgs))
 			}
@@ -253,6 +253,113 @@ func TestExtractSystemDeveloperRole(t *testing.T) {
 	}
 	if len(rest2) != 1 || rest2[0].Role != "user" {
 		t.Fatalf("rest inesperado: %+v", rest2)
+	}
+}
+
+func TestConvertImages(t *testing.T) {
+	dataURL := "data:image/jpeg;base64,QUJD"
+	visionCases := []struct {
+		name string
+		part map[string]any
+	}{
+		{"image_url object", map[string]any{"type": "image_url", "image_url": map[string]any{"url": dataURL, "detail": "high"}}},
+		{"image_url string", map[string]any{"type": "image_url", "image_url": dataURL}},
+		{"input_image string", map[string]any{"type": "input_image", "image_url": dataURL}},
+		{"input_image url object", map[string]any{"type": "input_image", "image_url": map[string]any{"url": dataURL}}},
+		{"image source base64", map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/jpeg", "data": "QUJD"}}},
+		{"image data+mimeType", map[string]any{"type": "image", "data": "QUJD", "mimeType": "image/jpeg"}},
+	}
+	for _, tc := range visionCases {
+		t.Run("vision/"+tc.name, func(t *testing.T) {
+			msgs := ConvertMessages([]api.OpenAIMessage{{Role: "user", Content: []any{tc.part}}}, true)
+			if len(msgs) != 1 || len(msgs[0].Content) != 1 {
+				t.Fatalf("msgs=%+v", msgs)
+			}
+			part := msgs[0].Content[0]
+			if part.Type != "image" || part.Image == nil || *part.Image != dataURL || part.MimeType == nil || *part.MimeType != "image/jpeg" {
+				img, mime := "<nil>", "<nil>"
+				if part.Image != nil {
+					img = *part.Image
+				}
+				if part.MimeType != nil {
+					mime = *part.MimeType
+				}
+				t.Fatalf("parte imagen inesperada: type=%q image=%q mimeType=%q part=%+v", part.Type, img, mime, part)
+			}
+			data, _ := json.Marshal(msgs)
+			if strings.Contains(string(data), "[Image URL:") {
+				t.Fatalf("data URL como texto: %s", data)
+			}
+		})
+	}
+
+	// No-vision: marcador corto sin base64 en ninguna parte.
+	msgs := ConvertMessages([]api.OpenAIMessage{{Role: "user", Content: []any{
+		map[string]any{"type": "text", "text": "look"},
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": dataURL}},
+	}}}, false)
+	data, _ := json.Marshal(msgs)
+	if strings.Contains(string(data), "data:image") || strings.Contains(string(data), "[Image URL:") {
+		t.Fatalf("base64 filtrado en text-only: %s", data)
+	}
+	if len(msgs[0].Content) != 2 || msgs[0].Content[1].Type != "text" || msgs[0].Content[1].Text == nil || *msgs[0].Content[1].Text != textOnlyImageMarker {
+		t.Fatalf("marcador text-only inesperado: %+v", msgs[0].Content)
+	}
+
+	// URL remota: marcador sin descarga, tambien en vision.
+	msgs = ConvertMessages([]api.OpenAIMessage{{Role: "user", Content: []any{
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://example.com/pic.jpg"}},
+	}}}, true)
+	data, _ = json.Marshal(msgs)
+	if strings.Contains(string(data), "example.com") || !strings.Contains(string(data), "remote image URL not forwarded") {
+		t.Fatalf("remota inesperada: %s", data)
+	}
+
+	// Mixto texto+imagen conserva orden; solo-imagen vision no cae a vacio.
+	msgs = ConvertMessages([]api.OpenAIMessage{{Role: "user", Content: []any{
+		map[string]any{"type": "text", "text": "before"},
+		map[string]any{"type": "image_url", "image_url": dataURL},
+		map[string]any{"type": "text", "text": "after"},
+	}}}, true)
+	if len(msgs[0].Content) != 3 || msgs[0].Content[0].Text == nil || *msgs[0].Content[0].Text != "before" || msgs[0].Content[1].Type != "image" || msgs[0].Content[2].Text == nil || *msgs[0].Content[2].Text != "after" {
+		t.Fatalf("orden mixto inesperado: %+v", msgs[0].Content)
+	}
+	msgs = ConvertMessages([]api.OpenAIMessage{{Role: "user", Content: []any{
+		map[string]any{"type": "image_url", "image_url": dataURL},
+	}}}, true)
+	if len(msgs[0].Content) != 1 || msgs[0].Content[0].Type != "image" {
+		t.Fatalf("solo-imagen vision no debe caer a emptyTextPart: %+v", msgs[0].Content)
+	}
+}
+
+func TestVisionImageEndToEnd(t *testing.T) {
+	var upBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(okNDJSON))
+	}))
+	t.Cleanup(srv.Close)
+	p := NewProxy("")
+	p.BaseURL = srv.URL
+	p.APIKeyMode = APIKeyModeRequired
+	payload := map[string]any{"model": "deepseek-v4.1-flash", "messages": []any{map[string]any{"role": "user", "content": []any{
+		map[string]any{"type": "text", "text": "describe"},
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,iVBORw0KGgo="}},
+	}}}, "stream": false}
+	b, _ := json.Marshal(payload)
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(b))
+	r.Header.Set("Authorization", "Bearer user_testkey123")
+	rec := httptest.NewRecorder()
+	p.HandleChatCompletions(rec, r)
+	if rec.Code != 200 {
+		t.Fatalf("got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(string(upBody), "\"type\":\"image\"") || !strings.Contains(string(upBody), "data:image/png;base64,iVBORw0KGgo=") || !strings.Contains(string(upBody), "\"mimeType\":\"image/png\"") {
+		t.Fatalf("body upstream sin parte imagen estructurada: %s", upBody)
+	}
+	if strings.Contains(string(upBody), "[Image URL:") {
+		t.Fatalf("data URL como texto en wire upstream: %s", upBody)
 	}
 }
 

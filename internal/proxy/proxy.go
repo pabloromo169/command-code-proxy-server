@@ -145,7 +145,7 @@ func NewProxy(apiKey string) *Proxy {
 func (p *Proxy) BuildRequest(openAIReq api.OpenAIChatRequest) (api.CCRequestBody, error) {
 	model := MapModel(openAIReq.Model)
 	system, msgs := ExtractSystem(openAIReq.Messages)
-	ccMessages := ConvertMessages(msgs)
+	ccMessages := ConvertMessages(msgs, supportsVisionModel(model))
 
 	temperature := 0.3
 	maxTokens := 64000

@@ -33,7 +33,7 @@ Núcleo del proxy: convierte OpenAI ↔ CommandCode, resuelve claves, llama a `/
 | No-stream cliente | Mismo NDJSON | Un único JSON; `finish_reason=tool_calls` y `content=nil` si hubo tool calls | `proxy.go:825-969` |
 | Finish reason | `tool_calls/length/content_filter`/otro | `tool_calls/length/content_filter/stop` | `proxy.go:70-81` |
 | Uso/caché | `totalUsage` con `cachedInputTokens=0` + detalle | Caché desde `inputTokenDetails.cacheReadTokens`; nunca suma ambos | `proxy.go:412-437` |
-| Conversión mensajes | String, partes, `tool` role, assistant+tool_calls, content vacío/null en histórico | `text` / `tool-result` (`error-text` si prefijo `Error:`) / `tool-call` deduplicado por ID; no-tool vacío → un part `text` vacío, nunca `content:null` | `convert.go:12-78,205-291` |
+| Conversión mensajes | String, partes, `tool` role, assistant+tool_calls, content vacío/null en histórico, imagen en modelo vision/no-vision/remota | `text` / `tool-result` (`error-text` si prefijo `Error:`) / `tool-call` deduplicado por ID; no-tool vacío → un part `text` vacío, nunca `content:null`; imagen → parte estructurada `image`+`mimeType` solo en modelos vision, marcador corto sin base64 en text-only/remoto; nunca data URL como texto | `convert.go:12-78,205-291` |
 | Conversión tools | `function` con/sin `parameters`, otros tipos | `{name,input_schema[,description]}`; schema vacío por defecto; no-function pasa tal cual; sin tools → `[]` | `convert.go:80-121` |
 | System | Varios `system`/`developer` | Concatenados con `\n`, fuera de `messages` | `convert.go:294-308` |
 | Alias de modelo | `deepseek-v4-pro`, `DeepSeek V4.1 Flash`, `deepseek-v41-flash`, desconocido | ID completo / misma entrada si no hay alias | `model.go:155-164` |
@@ -48,7 +48,8 @@ Núcleo del proxy: convierte OpenAI ↔ CommandCode, resuelve claves, llama a `/
 ## Invariantes
 
 - Upstream siempre `stream:true` y con identidad CLI (headers); sin `x-session-id` vacío si hay `threadId`.
-- Ningún log (summary, verbose, usage, errores) contiene la clave completa: solo `MaskSecret`/`maskAPIKey`/fingerprint.
+- Ningún log (summary, verbose, usage, errores) contiene la clave completa: solo `MaskSecret`/fingerprint.
+- Ningún data URL de imagen viaja como texto: solo parte estructurada `image` en modelos vision; marcador sin base64 en el resto (incl. system/developer y tool).
 - `max_tokens` upstream `∈ [1,200000]` con defaults 64000.
 - Tool calls del assistant no se duplican si ya venían como partes de contenido.
 - Bodies de respuesta upstream siempre cerrados (`defer ccResp.Body.Close()` en handlers; `defer resp.Body.Close()` en `CheckAPIKey`).
