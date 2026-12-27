@@ -2,9 +2,7 @@
 
 OpenAI-compatible proxy server for the CommandCode API. It exposes `/v1/chat/completions` and `/v1/models` endpoints so OpenAI-compatible clients can call CommandCode models through a local HTTP server.
 
-Repository: https://github.com/dev2k6/command-code-proxy-server
-
-Version: `v1.0.11`
+Forked from [dev2k6/command-code-proxy-server](https://github.com/dev2k6/command-code-proxy-server).
 
 ## Features
 
