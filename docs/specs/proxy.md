@@ -69,6 +69,6 @@ Núcleo del proxy: convierte OpenAI ↔ CommandCode, resuelve claves, llama a `/
 | A1 | **Resuelto (D5)**: `NewProxy` usa `NormalizeAPIKeyMode("")` (`required`), el mismo default que `main`. | `proxy.go:100,363-374` | — |
 | A2 | **Resuelto (D4)**: `requestAPIKey` devuelve la primera clave válida `user_*` recorriendo `CredentialSources` (headers > query > cookies > body); si ninguna es válida, la primera encontrada o `""`. | `proxy.go:306-319` | — |
 | A3 | **Resuelto**: `maskAPIKey` eliminado; los mensajes 401 usan `MaskSecret` como el resto de logs. | `proxy.go:266,501`; `credentials.go:24-36` | — |
-| A4 | `NonStreamResponse` no vigila `r.Context().Done()` (sí `StreamResponse`). | `proxy.go:825` vs `614-618` | Un cliente que desconecta sigue consumiendo upstream hasta EOF en no-stream. |
+| A4 | **Resuelto (D7)**: `NonStreamResponse(ctx, …)` chequea `ctx.Done()` en cada iteración y devuelve el usage parcial acumulado, como `StreamResponse`. | `proxy.go:583,819,832-845` | — |
 | A5 | **Aclarada como intencional**: `strPtr` (nil si vacío) y `ptr[T]` (nunca nil) tienen semántica wire distinta; no fusionar (sustituir uno por otro en partes vacías cambiaría el wire, `omitempty` no aplica a puntero no-nil). | `convert.go:134-139`; `proxy.go:271` | — |
 | A6 | **Resuelto**: README corregido; el endpoint devuelve config mínima solo con `$schema` + `providers.commandcode` y placeholder `user_CHANGEME`. | `README.md:245,430`; `template.go:29-45` | — |

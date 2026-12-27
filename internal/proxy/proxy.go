@@ -580,7 +580,7 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if openAIReq.Stream {
 		usage = p.StreamResponse(w, r, ccResp, requestID, ccBody.Params.Model, created)
 	} else {
-		usage = p.NonStreamResponse(w, ccResp, requestID, ccBody.Params.Model, created)
+		usage = p.NonStreamResponse(r.Context(), w, ccResp, requestID, ccBody.Params.Model, created)
 	}
 	logUsage()
 }
@@ -816,7 +816,7 @@ func (p *Proxy) WriteSSE(w io.Writer, flusher http.Flusher, resp api.OpenAIChatR
 }
 
 // NonStreamResponse handles non-streaming response
-func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, requestID, model string, created int64) *api.OpenAIUsage {
+func (p *Proxy) NonStreamResponse(ctx context.Context, w http.ResponseWriter, ccResp *http.Response, requestID, model string, created int64) *api.OpenAIUsage {
 	scanner := bufio.NewScanner(ccResp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 
@@ -829,6 +829,20 @@ func (p *Proxy) NonStreamResponse(w http.ResponseWriter, ccResp *http.Response, 
 	toolInputBuffers := map[string]*strings.Builder{}
 
 	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			usage := &api.OpenAIUsage{
+				PromptTokens:     inputTokens,
+				CompletionTokens: outputTokens,
+				TotalTokens:      inputTokens + outputTokens,
+			}
+			if cacheReadTokens > 0 {
+				usage.PromptTokensDetails = &api.PromptTokensDetails{CachedTokens: cacheReadTokens}
+			}
+			return usage
+		default:
+		}
+
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
