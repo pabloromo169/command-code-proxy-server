@@ -12,7 +12,7 @@ import (
 	"github.com/dev2k6/command-code-proxy-server/internal/update"
 )
 
-const appVersion = "v1.0.13"
+const appVersion = "v1.0.14"
 const repositoryURL = "https://github.com/pabloromo169/command-code-proxy-server"
 const debugLogging = false
 
