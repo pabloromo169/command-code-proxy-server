@@ -9,6 +9,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -65,6 +67,42 @@ func (p *Proxy) writeOpenAIError(w http.ResponseWriter, status int, message, err
 		Param:   nil,
 		Code:    nil,
 	}})
+}
+
+var retryAfterPattern = regexp.MustCompile(`(?i)retry after\s+(\d+)\s*s`)
+
+// classifyUpstreamError maps a non-200 upstream response to the client
+// status, error type and optional Retry-After seconds. Rate-limit and
+// quota signals in the message win over the bare status code; everything
+// else keeps the current mapping (5xx -> 502, other 4xx passthrough).
+func classifyUpstreamError(status int, safeBody string) (clientStatus int, errType string, retryAfter int) {
+	if status == http.StatusUnauthorized {
+		return status, "api_error", 0
+	}
+	lower := strings.ToLower(safeBody)
+	if strings.Contains(lower, "exceeded your current quota") || strings.Contains(lower, "insufficient_quota") {
+		return http.StatusTooManyRequests, "insufficient_quota", 0
+	}
+	if strings.Contains(lower, "rate limit") || strings.Contains(lower, "rate_limit") || strings.Contains(lower, "retry after") {
+		return http.StatusTooManyRequests, "rate_limit_error", parseRetryAfter(safeBody)
+	}
+	clientStatus = http.StatusBadGateway
+	if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+		clientStatus = status
+	}
+	return clientStatus, "api_error", 0
+}
+
+func parseRetryAfter(text string) int {
+	m := retryAfterPattern.FindStringSubmatch(text)
+	if m == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 func normalizeFinishReason(reason string) string {
@@ -565,13 +603,13 @@ func (p *Proxy) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
 				log.Printf("[ERROR] Rejected key source=%s key=%s reference_key=%s", keySource, MaskSecret(apiKey), MaskSecret(p.APIKey))
 			}
 		}
-		status = http.StatusBadGateway
-		if ccResp.StatusCode >= http.StatusBadRequest && ccResp.StatusCode < http.StatusInternalServerError {
-			status = ccResp.StatusCode
+		status, errType, retryAfter := classifyUpstreamError(ccResp.StatusCode, safeErrBody)
+		if retryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 		}
 		errMsg = fmt.Sprintf("upstream %d", ccResp.StatusCode)
 		logUsage()
-		p.writeOpenAIError(w, status, message, "api_error")
+		p.writeOpenAIError(w, status, message, errType)
 		return
 	}
 

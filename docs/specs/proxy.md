@@ -28,7 +28,7 @@ Núcleo del proxy: convierte OpenAI ↔ CommandCode, resuelve claves, llama a `/
 | Método no POST | GET a chat/responses | 405 | `proxy.go:441,972` |
 | Defaults de generación | Sin temperature/max | `temperature=0.3`, `max_tokens=64000`; `max_completion_tokens` gana a `max_tokens`; clamp `≤200000`, `≤0→64000` | `proxy.go:112-129` |
 | Siempre streaming upstream | Cualquier request cliente (stream o no) | `params.stream=true`; cabeceras CLI (`User-Agent: cli`, `x-session-id=threadId`, …) | `proxy.go:148-155,170-199` |
-| Upstream ≠200 | 401/403/5xx del upstream | 401 con fingerprint y fuente; resto: mismo 4xx o 502, cuerpo redactado (`RedactSecrets`) | `proxy.go:561-581` |
+| Upstream ≠200 | 401/403/429/5xx del upstream | 401 con fingerprint y fuente (se conserva); rate-limit/cuota → 429 (`rate_limit_error` con `Retry-After` parseable / `insufficient_quota`); resto: mismo 4xx o 502, cuerpo redactado (`RedactSecrets`). En stream, con cabeceras 200 ya enviadas, un evento de error NDJSON no cambia el status: solo log/clasificación | `proxy.go:555-615,74-105` |
 | Stream cliente | NDJSON `text-delta/reasoning/tool-*/finish` | SSE `chat.completion.chunk`, rol `assistant` solo en el primer delta, uso final, `[DONE]`; respeta cancelación de contexto | `proxy.go:595-816` |
 | No-stream cliente | Mismo NDJSON | Un único JSON; `finish_reason=tool_calls` y `content=nil` si hubo tool calls | `proxy.go:825-969` |
 | Finish reason | `tool_calls/length/content_filter`/otro | `tool_calls/length/content_filter/stop` | `proxy.go:70-81` |

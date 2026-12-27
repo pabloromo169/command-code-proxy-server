@@ -411,6 +411,52 @@ func TestHandleChatAuthRejections(t *testing.T) {
 	}
 }
 
+func TestUpstreamRateLimitMapping(t *testing.T) {
+	cases := []struct {
+		name       string
+		status     int
+		body       string
+		wantStatus int
+		wantType   string
+		wantRetry  string
+	}{
+		{"429 con Retry after 7s", 429, `{"error":{"message":"Too many requests. Retry after 7s."}}`, 429, "rate_limit_error", "7"},
+		{"cuota excedida", 429, `{"error":{"message":"You exceeded your current quota, please check your plan"}}`, 429, "insufficient_quota", ""},
+		{"insufficient_quota", 403, `{"error":{"code":"insufficient_quota"}}`, 429, "insufficient_quota", ""},
+		{"500 generico sigue 502", 500, `{"error":{"message":"boom"}}`, 502, "api_error", ""},
+		{"401 conserva passthrough", 401, `{"error":{"message":"rate limit exceeded"}}`, 401, "api_error", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := fakeUpstream(t, tc.status, tc.body, nil)
+			p := NewProxy("")
+			p.BaseURL = srv.URL
+			p.APIKeyMode = APIKeyModeRequired
+			r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`))
+			r.Header.Set("Authorization", "Bearer user_testkey123")
+			rec := httptest.NewRecorder()
+			p.HandleChatCompletions(rec, r)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("got %d, want %d; body=%s", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if got := rec.Header().Get("Retry-After"); got != tc.wantRetry {
+				t.Fatalf("Retry-After = %q, want %q", got, tc.wantRetry)
+			}
+			var e struct {
+				Error struct {
+					Type string `json:"type"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &e); err != nil {
+				t.Fatal(err)
+			}
+			if e.Error.Type != tc.wantType {
+				t.Fatalf("tipo = %q, want %q; body=%s", e.Error.Type, tc.wantType, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestUpstreamErrorMapping(t *testing.T) {
 	srv := fakeUpstream(t, 403, `{"error":{"message":"insufficient credits user_supersecretvalue"}}`, nil)
 	p := NewProxy("")
