@@ -49,7 +49,10 @@ func ConvertMessages(openAIMsgs []api.OpenAIMessage) []api.CCMessage {
 		}
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
-			contentParts := parseContent(m.Content, toolNames)
+			var contentParts []api.CCContentPart
+			if m.Content != nil && m.Content != "" {
+				contentParts = parseContent(m.Content, toolNames)
+			}
 			addedTools := map[string]bool{}
 			for _, part := range contentParts {
 				if part.Type == "tool-call" && part.ToolCallID != nil {
@@ -68,6 +71,7 @@ func ConvertMessages(openAIMsgs []api.OpenAIMessage) []api.CCMessage {
 				})
 				addedTools[tc.ID] = true
 			}
+			contentParts = ensureNonEmptyContent(contentParts)
 			ccMsgs = append(ccMsgs, api.CCMessage{Role: m.Role, Content: contentParts})
 			continue
 		}
@@ -202,13 +206,30 @@ func contentPartToString(content any) string {
 	}
 }
 
+// emptyTextPart is the single empty text part used instead of a nil
+// content slice, so history never serializes as content:null upstream.
+func emptyTextPart() []api.CCContentPart {
+	empty := ""
+	return []api.CCContentPart{{Type: "text", Text: &empty}}
+}
+
+// ensureNonEmptyContent guarantees a converted message never carries a nil
+// content slice (which would serialize as content:null) while leaving
+// tool-call-only messages untouched.
+func ensureNonEmptyContent(parts []api.CCContentPart) []api.CCContentPart {
+	if len(parts) == 0 {
+		return emptyTextPart()
+	}
+	return parts
+}
+
 func parseContent(content interface{}, toolNames map[string]string) []api.CCContentPart {
 	switch v := content.(type) {
 	case nil:
-		return nil
+		return emptyTextPart()
 	case string:
 		if v == "" {
-			return nil
+			return emptyTextPart()
 		}
 		return []api.CCContentPart{{Type: "text", Text: strPtr(v)}}
 	case []any:
@@ -284,9 +305,15 @@ func parseContent(content interface{}, toolNames map[string]string) []api.CCCont
 				})
 			}
 		}
+		if len(parts) == 0 {
+			return emptyTextPart()
+		}
 		return parts
 	default:
-		return []api.CCContentPart{{Type: "text", Text: strPtr(contentToString(v))}}
+		if text := contentToString(v); text != "" {
+			return []api.CCContentPart{{Type: "text", Text: strPtr(text)}}
+		}
+		return emptyTextPart()
 	}
 }
 
