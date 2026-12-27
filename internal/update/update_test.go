@@ -32,6 +32,11 @@ func TestLatestVersion(t *testing.T) {
 		{"al dia", "v1.0.11", `[{"name":"v1.0.11"}]`, "v1.0.11", false, false},
 		{"sin tags", "v1.0.11", `[]`, "", false, false},
 		{"solo nombres vacios", "v1.0.11", `[{"name":""}]`, "", false, false},
+		{"tag no numerico mayor se descarta", "v1.0.11", `[{"name":"v9999.x"},{"name":"v1.0.12"}]`, "v1.0.12", true, false},
+		{"solo tags no numericos", "v1.0.11", `[{"name":"nightly"},{"name":"v9999.x"}]`, "", false, false},
+		{"v1.2 valido de dos componentes", "v1.1.0", `[{"name":"v1.2"}]`, "v1.2", true, false},
+		{"cuarto componente no afecta", "v1.0.11", `[{"name":"v1.0.11.4"}]`, "v1.0.11.4", false, false},
+		{"sufijo en tercer componente se descarta", "v1.0.11", `[{"name":"v9.9.9-beta"},{"name":"v1.0.11"}]`, "v1.0.11", false, false},
 		{"json invalido es error", "v1.0.11", `not json`, "", false, true},
 	}
 	for _, tc := range cases {

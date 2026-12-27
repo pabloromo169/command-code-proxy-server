@@ -44,7 +44,7 @@ func LatestVersion(current string) (string, bool, error) {
 func latestTag(tags []tagResponse) string {
 	latest := ""
 	for _, tag := range tags {
-		if tag.Name == "" {
+		if tag.Name == "" || !hasNumericPrefix(tag.Name) {
 			continue
 		}
 		if latest == "" || compareVersion(tag.Name, latest) > 0 {
@@ -52,6 +52,21 @@ func latestTag(tags []tagResponse) string {
 		}
 	}
 	return latest
+}
+
+// hasNumericPrefix reports whether the first three dot-separated
+// components of v (after trimming space/lowercase and an optional "v"
+// prefix) are all numeric. Tags like v1.2 or v1.0.11.4 qualify; v9999.x,
+// nightly or v1.0.11-beta do not and are ignored by latestTag.
+func hasNumericPrefix(v string) bool {
+	v = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(v)), "v")
+	parts := strings.Split(v, ".")
+	for i := 0; i < len(parts) && i < 3; i++ {
+		if _, err := strconv.Atoi(parts[i]); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func compareVersion(a, b string) int {
