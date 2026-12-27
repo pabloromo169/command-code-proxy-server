@@ -25,6 +25,9 @@ const versionCacheDuration = 30 * time.Minute
 // registryURL is a variable so tests can point at a local httptest server.
 var registryURL = "https://registry.npmjs.org/command-code/latest"
 
+// httpClient bounds the registry fetch; a var so tests can shrink the timeout.
+var httpClient = &http.Client{Timeout: 5 * time.Second}
+
 // GetCommandCodeVersion fetches the latest version from npm registry
 // It caches the result for 30 minutes to avoid excessive API calls
 func GetCommandCodeVersion() string {
@@ -59,7 +62,7 @@ func GetCommandCodeVersion() string {
 
 // fetchVersionFromNPM fetches the latest version from npm registry
 func fetchVersionFromNPM() (*VersionInfo, error) {
-	resp, err := http.Get(registryURL)
+	resp, err := httpClient.Get(registryURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch version: %w", err)
 	}
@@ -84,12 +87,4 @@ func fetchVersionFromNPM() (*VersionInfo, error) {
 		Version:     version,
 		LastUpdated: time.Now(),
 	}, nil
-}
-
-// init fetches the version on startup (in background)
-func init() {
-	go func() {
-		// Initial fetch - ignore error, will retry on first use
-		_, _ = fetchVersionFromNPM()
-	}()
 }

@@ -3,6 +3,7 @@ package version
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 )
@@ -10,11 +11,13 @@ import (
 func resetCache(t *testing.T) {
 	t.Helper()
 	oldURL := registryURL
+	oldClient := httpClient
 	versionMu.Lock()
 	versionInfo = nil
 	versionMu.Unlock()
 	t.Cleanup(func() {
 		registryURL = oldURL
+		httpClient = oldClient
 		versionMu.Lock()
 		versionInfo = nil
 		versionMu.Unlock()
@@ -70,5 +73,28 @@ func TestGetCommandCodeVersion(t *testing.T) {
 				t.Fatalf("GetCommandCodeVersion() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestFetchTimeoutIsBounded(t *testing.T) {
+	resetCache(t)
+	release := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release // servidor lento: nunca responde hasta que el test lo libera
+		_, _ = w.Write([]byte(`{"version":"9.9.9"}`))
+	}))
+	t.Cleanup(func() { once.Do(func() { close(release) }); srv.Close() })
+	registryURL = srv.URL
+	httpClient = &http.Client{Timeout: 50 * time.Millisecond}
+	start := time.Now()
+	got := GetCommandCodeVersion()
+	elapsed := time.Since(start)
+	once.Do(func() { close(release) })
+	if got != "unknown" {
+		t.Fatalf("timeout sin cache = %q, want unknown", got)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("fetch no acotado por timeout: tardo %v", elapsed)
 	}
 }

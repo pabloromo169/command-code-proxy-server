@@ -18,7 +18,7 @@ Paquete que resuelve la versión del CLI `command-code` publicada en npm para la
 | Caché caducada / vacía + fetch OK | `GET https://registry.npmjs.org/command-code/latest` → 200 + `{"version":"X"}` | Guarda en caché y devuelve `X` | `version.go:38,49-54,80-83` |
 | Fetch falla + hay caché (caducada) | Error de red / HTTP ≠200 / JSON inválido / sin campo `version` | Devuelve la versión cacheada antigua | `version.go:39-45` |
 | Fetch falla + sin caché | Idem sin poblar nunca | Devuelve `"unknown"` (nunca cadena vacía) | `version.go:46` |
-| Arranque | `init()` | Lanza `fetchVersionFromNPM()` en goroutine y descarta el resultado/error | `version.go:87-92` |
+| Arranque | Sin `init()` | Sin fetch al arrancar; el primer uso busca y cachea | `version.go` (init eliminado) |
 | HTTP ≠ 200 | Status distinto de 200 | Error con cuerpo leído (`npm registry returned %d: %s`) | `version.go:65-68` |
 | JSON sin `version` string | 200 pero campo ausente/no-string | Error `version field not found or invalid` → fallback caché/`unknown` | `version.go:70-78` |
 
@@ -39,6 +39,6 @@ Paquete que resuelve la versión del CLI `command-code` publicada en npm para la
 
 | # | Ambigüedad | Fuente | Impacto |
 |---|---|---|---|
-| A1 | `init()` descarta el `VersionInfo` fetched: no pobla la caché. El comentario «will retry on first use» es cierto pero el fetch inicial no sirve para nada (solo calienta DNS/TLS). | `version.go:88-91` | Primera petición paga el fetch igualmente; trabajo wasted en arranque. |
-| A2 | `http.Get` sin timeout ni contexto cancelable. | `version.go:59` | Paquete de red lento puede bloquear `GetCommandCodeVersion()` (y por tanto la construcción del header upstream). |
+| A1 | **Resuelto**: `init()` eliminado; sin fetch desperdiciado al arrancar. | `version.go` | — |
+| A2 | **Resuelto**: `httpClient` con `Timeout: 5s` (seam `var` análogo a `registryURL`); test con servidor lento y timeout de 50 ms. | `version.go:28-29,65` | — |
 | A3 | **Aceptado sin límite (D3)**: el fallback devuelve la caché caducada aunque el upstream la rechace como «out of date»; se acepta. | `version.go:41-45` | — |
